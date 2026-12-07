@@ -3,24 +3,25 @@
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
 from amr_interfaces.msg import LaneDetection, ObstacleArray, MissionState
 
 
 class MotionControllerNode(Node):
-    """Reads perception and mission state, publishes /cmd_vel."""
+    """Reads perception, state estimate and mission state, publishes /cmd_vel."""
 
     def __init__(self):
         super().__init__('motion_controller_node')
-
-        # Latest message received on each input (None until the first arrives)
         self.lane = None
         self.obstacles = None
+        self.state = None
         self.mission = None
 
         # Inputs (HANDBOOK 9.3)
         self.create_subscription(LaneDetection, '/perception/lane', self.on_lane, 10)
         self.create_subscription(ObstacleArray, '/perception/obstacles',
                                  self.on_obstacles, 10)
+        self.create_subscription(Odometry, '/state_estimate', self.on_state, 10)
         self.create_subscription(MissionState, '/mission/state', self.on_mission, 10)
 
         # Output
@@ -28,7 +29,6 @@ class MotionControllerNode(Node):
 
         # Control loop at 20 Hz
         self.create_timer(0.05, self.control_loop)
-
         self.get_logger().info('motion_controller_node started (skeleton: zero velocity)')
 
     def on_lane(self, msg):
@@ -37,13 +37,14 @@ class MotionControllerNode(Node):
     def on_obstacles(self, msg):
         self.obstacles = msg
 
+    def on_state(self, msg):
+        self.state = msg
+
     def on_mission(self, msg):
         self.mission = msg
-        self.get_logger().info(f'mission state received: {msg.state}')
 
     def control_loop(self):
-        cmd = Twist()  # all fields are 0.0, so the robot stays stopped (safe default)
-        self.cmd_pub.publish(cmd)
+        self.cmd_pub.publish(Twist())   # zero = robot stopped (safe default)
 
 
 def main(args=None):

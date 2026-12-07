@@ -2,6 +2,7 @@
 
 import rclpy
 from rclpy.node import Node
+from nav_msgs.msg import Odometry
 from amr_interfaces.msg import LaneDetection, ObstacleArray, MissionState
 
 # Mission FSM states (HANDBOOK 10.2)
@@ -20,22 +21,20 @@ class MissionFsmNode(Node):
 
     def __init__(self):
         super().__init__('mission_fsm_node')
-
         self.state = IDLE
         self.lane = None
         self.obstacles = None
+        self.estimate = None
 
         # Inputs (HANDBOOK 9.3)
         self.create_subscription(LaneDetection, '/perception/lane', self.on_lane, 10)
         self.create_subscription(ObstacleArray, '/perception/obstacles',
                                  self.on_obstacles, 10)
+        self.create_subscription(Odometry, '/state_estimate', self.on_estimate, 10)
 
         # Output
         self.state_pub = self.create_publisher(MissionState, '/mission/state', 10)
-
-        # Publish the current state once per second
         self.create_timer(1.0, self.publish_state)
-
         self.get_logger().info('mission_fsm_node started (skeleton: always IDLE)')
 
     def on_lane(self, msg):
@@ -43,6 +42,9 @@ class MissionFsmNode(Node):
 
     def on_obstacles(self, msg):
         self.obstacles = msg
+
+    def on_estimate(self, msg):
+        self.estimate = msg
 
     def publish_state(self):
         msg = MissionState()
