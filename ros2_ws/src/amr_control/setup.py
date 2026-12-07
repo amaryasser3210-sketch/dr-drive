@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'motion_controller_node = amr_control.motion_controller_node:main',
         ],
     },
 )
