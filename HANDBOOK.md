@@ -333,18 +333,18 @@ to `main`.
 |---|---|---|---|
 | **M0** | 17 Nov 2026 | Kickoff | repo + workspace created; responsibilities assigned; BOM issued |
 | **M1** | 22 Nov 2026 (W1) | Foundation | robot model spawns in Gazebo; TF tree valid; interfaces built; hardware ordered |
-| **M2** | 29 Nov 2026 (W2) | Sim Task 1 | closed-loop lane following on a straight lane in sim |
-| **M3** | 06 Dec 2026 (W3) | Task 1 pass + HW bench | Task 1 passes in sim; chassis assembled; all sensors streaming on hardware |
-| **M4** | 13 Dec 2026 (W4) | Sim Task 2 | obstacle detection + lane switching + return, in sim |
-| **M5** | 20 Dec 2026 (W5) | HW both tasks | both tasks pass on the real vehicle |
+| **M2** | 29 Nov 2026 (W2) | Sim Task 1 | closed-loop lane following on a straight lane in sim — ⚠️ target passed, status in `docs/logs/milestones.md` |
+| **M3** | 06 Dec 2026 (W3) | Task 1 pass + HW bench | Task 1 passes in sim; chassis assembled; all sensors streaming on hardware — ⚠️ target passed, status in `docs/logs/milestones.md` |
+| **M4** | 14 Dec 2026 (W4) | Sim both tasks | Task 1 + Task 2 pass in sim (lane following, obstacles, lane switching, return) |
+| **M5** | 22 Dec 2026 (W5) | HW both tasks | both tasks pass on the real vehicle |
 | **M6** | **25 Dec 2026** | **Submission** | report + code + video + responsibility sheet + public repo |
 
 ---
 
 ## 15. Weekly Plan (guide steps per responsibility)
 
-> 6 calendar weeks: **W1 16–22 Nov · W2 23–29 Nov · W3 30 Nov–6 Dec · W4 7–13 Dec · W5 14–20 Dec · W6 21–25 Dec 2026.**
-> "Guide steps" are a starting checklist, not a ceiling — leads may extend them, but must not skip the DoD.
+> Delivery compressed to **two working blocks**: **W4 8–14 Dec 2026 — simulation completion sprint** and **W5 15–25 Dec 2026 — hardware, validation, freeze, and submission.**
+> W1–W3 are historical. "Guide steps" are a starting checklist, not a ceiling — leads may extend them, but must not skip the DoD.
 
 ### Week 1 — Foundation & simulation skeleton  → **Milestone M1**
 
@@ -376,53 +376,46 @@ to `main`.
 
 | Responsibility | Weekly task | Guide steps |
 |---|---|---|
-| Robot modeling and simulation | Finalize model; start optional MATLAB/Simulink | 1) Freeze the vehicle model. 2) Write the modeling section inputs for the reporting lead. 3) (Bonus) build a Simulink vehicle model. 4) (Bonus) mirror the controller in Simulink. 5) Track bonus progress. |
-| ROS2 software architecture | Stabilize architecture; diagnostics | 1) Ensure all nodes launch from `amr_bringup`. 2) Add `/diagnostics` + node health. 3) Parameterize sim vs real. 4) Freeze the topic contract. 5) CI-style `colcon build` check. |
-| Perception and sensing | Robust lane detection + obstacle detection skeleton | 1) Handle curves/lighting (adaptive thresholds, smoothing). 2) Add ROI/perspective robustness. 3) Stub obstacle detection from LiDAR/ultrasonic. 4) Publish `/perception/obstacles`. 5) Validate detection ranges. |
-| State estimation | Tune EKF; IMU bias handling | 1) Calibrate/estimate IMU bias. 2) Tune noise covariances. 3) Validate heading estimate. 4) Handle wheel slip. 5) Log estimation error metrics. |
-| Control system design | Tune gains; heading stability | 1) Tune lateral gains for lane-center tracking. 2) Tune speed PID. 3) Evaluate heading stability. 4) Document stability margins. 5) Freeze Task-1 gains in config. |
-| Hardware integration | Complete platform; sensor streams on HW | 1) Finish chassis + compute-unit mounting. 2) Flash/verify firmware. 3) Bring camera/IMU/LiDAR/encoders up over ROS2. 4) Verify wireless (no cables) if using external processing. 5) Record a bench bring-up log. |
-| Testing and validation | Task 1 acceptance in sim | 1) Run the Task-1 pass criteria repeatedly. 2) Confirm ≤ threshold lateral offset and 0 tape touches. 3) Record best time. 4) Freeze a regression bag. 5) Sign off M3. |
-| Documentation and reporting | Write estimation + control sections | 1) Draft §6 (state estimation) and §7 (control design). 2) Insert result tables/figures. 3) Update responsibility sheet. 4) Weekly log. |
+| Robot modeling and simulation | Finalize model; start optional MATLAB/Simulink<br>**6 Dec — 🔴 not started; no URDF/model in repo (W1 item still open)** | 1) Freeze the vehicle model. 2) Write the modeling section inputs for the reporting lead. 3) (Bonus) build a Simulink vehicle model. 4) (Bonus) mirror the controller in Simulink. 5) Track bonus progress. |
+| ROS2 software architecture | Stabilize architecture; diagnostics<br>**6 Dec — 🟡 workspace + `amr_interfaces` build reported locally but uncommitted; no bringup/diagnostics** | 1) Ensure all nodes launch from `amr_bringup`. 2) Add `/diagnostics` + node health. 3) Parameterize sim vs real. 4) Freeze the topic contract. 5) CI-style `colcon build` check. |
+| Perception and sensing | Robust lane detection + obstacle detection skeleton<br>**6 Dec — 🔴 not started; no lane pipeline (W2 item still open)** | 1) Handle curves/lighting (adaptive thresholds, smoothing). 2) Add ROI/perspective robustness. 3) Stub obstacle detection from LiDAR/ultrasonic. 4) Publish `/perception/obstacles`. 5) Validate detection ranges. |
+| State estimation | Tune EKF; IMU bias handling<br>**6 Dec — 🔴 not started; no odometry/EKF (W2 item still open)** | 1) Calibrate/estimate IMU bias. 2) Tune noise covariances. 3) Validate heading estimate. 4) Handle wheel slip. 5) Log estimation error metrics. |
+| Control system design | Tune gains; heading stability<br>**6 Dec — 🔴 not started; controller not implemented (W2 item still open)** | 1) Tune lateral gains for lane-center tracking. 2) Tune speed PID. 3) Evaluate heading stability. 4) Document stability margins. 5) Freeze Task-1 gains in config. |
+| Hardware integration | Complete platform; sensor streams on HW<br>**6 Dec — 🟡 BOM issued and parts ordered; chassis and sensor streams outstanding** | 1) Finish chassis + compute-unit mounting. 2) Flash/verify firmware. 3) Bring camera/IMU/LiDAR/encoders up over ROS2. 4) Verify wireless (no cables) if using external processing. 5) Record a bench bring-up log. |
+| Testing and validation | Task 1 acceptance in sim<br>**6 Dec — 🔴 not started; 0 rows in `docs/logs/runs.md`** | 1) Run the Task-1 pass criteria repeatedly. 2) Confirm ≤ threshold lateral offset and 0 tape touches. 3) Record best time. 4) Freeze a regression bag. 5) Sign off M3. |
+| Documentation and reporting | Write estimation + control sections<br>**6 Dec — 🔴 not started; report §6/§7 not drafted** | 1) Draft §6 (state estimation) and §7 (control design). 2) Insert result tables/figures. 3) Update responsibility sheet. 4) Weekly log. |
 
-### Week 4 — Task 2 in sim + hardware sensor bring-up  → **Milestone M4**
+### Week 4 — Simulation completion sprint + hardware assembly  → **Milestone M4 (14 Dec 2026)**
 
-| Responsibility | Weekly task | Guide steps |
-|---|---|---|
-| Robot modeling and simulation | (Bonus) MATLAB/Simulink task simulation | 1) Build a full-task Simulink sim (optional). 2) Compare with ROS2 results. 3) Document bonus work. 4) Otherwise support sim-to-real. 5) Keep model frozen. |
-| ROS2 software architecture | Mission FSM + obstacle integration | 1) Implement the `mission_fsm_node` (§10.2). 2) Wire obstacle detection → lane change. 3) Wire return-to-right-lane. 4) Add timeouts/failsafe. 5) Verify topic communication end-to-end. |
-| Perception and sensing | Complete obstacle detection + fusion | 1) Detect obstacles at the 4 m / 8 m fixed positions. 2) Fuse camera lane + range obstacle data. 3) Classify lane (left/right). 4) Publish confident `/perception/obstacles`. 5) Validate detection distance vs speed. |
-| State estimation | Pose support for lane change | 1) Ensure a reliable pose/heading for the manoeuvre. 2) Add yaw-rate support if needed. 3) Validate during simulated lane change. 4) Log accuracy. |
-| Control system design | Lane-change manoeuvre | 1) Implement right→left and left→right manoeuvres. 2) Re-center smoothly after the change. 3) Tune transition timing. 4) Avoid oscillation. 5) Freeze Task-2 gains. |
-| Hardware integration | Bring up all HW sensors + drivers | 1) Bring camera/IMU/LiDAR/encoders up on the real vehicle. 2) Write/port ROS2 hardware drivers. 3) Verify `/cmd_vel` → motors. 4) Check sensor mounting/frames. 5) Fix wiring/mech issues. |
-| Testing and validation | Task 2 acceptance in sim | 1) Run the full Task-2 sequence. 2) Confirm both switches + no collision. 3) Measure tape touches + time. 4) Record a regression bag. 5) Sign off M4. |
-| Documentation and reporting | Write ROS2 + simulation methodology sections | 1) Draft §4 (simulation methodology) and §8 (ROS2 implementation). 2) Add architecture diagrams. 3) Weekly log. |
-
-### Week 5 — Full hardware integration  → **Milestone M5**
+> Simulation is the critical path this week: clear the outstanding W1–W3 modeling/perception/estimation/control
+> work and close **both** tasks in Gazebo. Hardware assembly runs in parallel but does not block M4.
 
 | Responsibility | Weekly task | Guide steps |
 |---|---|---|
-| Robot modeling and simulation | Sim-to-real model validation | 1) Compare real logs with the sim model. 2) Adjust model parameters. 3) Document the gap. 4) Support HW tuning. 5) (Bonus) finalize Simulink. |
-| ROS2 software architecture | Harden launch/config for hardware | 1) Split sim vs real launch/config. 2) Add startup/shutdown robustness. 3) Verify all topics on HW. 4) Add logging/record toggles. 5) Freeze the release branch. |
-| Perception and sensing | Perception tuning on real camera | 1) Tune for real lighting/tape. 2) Validate obstacle detection on real obstacles. 3) Handle shadows/glare. 4) Freeze real-world thresholds in config. 5) Log detection reliability. |
-| State estimation | EKF tuning on real IMU/encoders | 1) Tune noise on real data. 2) Validate heading/position. 3) Handle real wheel slip. 4) Log error metrics. |
-| Control system design | Controller tuning on the real vehicle | 1) Tune lateral + speed on HW. 2) Tune lane change on HW. 3) Verify heading stability. 4) Freeze final gains. 5) Document. |
-| Hardware integration | Full-system HW bring-up | 1) Assemble the complete vehicle. 2) Field-test Task 1 & Task 2. 3) Fix wiring/mechanical faults. 4) Prepare a pit kit (batteries, spares, tools). 5) Record run logs. |
-| Testing and validation | Hardware validation of both tasks | 1) Run multiple trials per task. 2) Record tape touches + best times. 3) Regression-test fixes. 4) Compare against sim. 5) Report readiness. |
-| Documentation and reporting | Write results + performance analysis; start video | 1) Draft §9 (experimental results) and §10 (performance analysis). 2) Write the video script (5–10 min, §9.3). 3) Weekly log. |
+| Robot modeling and simulation | Finish the robot model; spawn in Gazebo; support both sim tasks | 1) Finish `amr_description` URDF/xacro + `config/robot_params.yaml`. 2) Spawn in Gazebo; verify TF tree. 3) Validate differential-drive kinematics against ground truth. 4) Keep the model frozen during Task 1/2 runs. 5) Record model limitations for the report. |
+| ROS2 software architecture | Finalize bringup; implement mission FSM + obstacle integration | 1) Commit the workspace + `amr_interfaces`; ensure all nodes launch from `amr_bringup`. 2) Implement `mission_fsm_node` (§10.2) with obstacle → lane change → return. 3) Add timeouts/failsafe. 4) Freeze the topic contract; verify with `ros2 topic list` / `rqt_graph`. 5) Run a clean `colcon build`. |
+| Perception and sensing | Deliver lane + obstacle perception for Task 1 and Task 2 | 1) Implement ROI/perspective black-tape lane detection; publish `/perception/lane`. 2) Add obstacle detection at the 4 m / 8 m fixed positions. 3) Fuse camera lane + range obstacle data. 4) Publish `/perception/obstacles`; validate detection distance vs speed. 5) Visualise overlays and log detection reliability. |
+| State estimation | Deliver odometry + EKF for both sim tasks | 1) Implement differential-drive odometry from `/joint_states`. 2) Configure `robot_localization` EKF (IMU + encoders). 3) Publish `/odom`, `/state_estimate`, TF. 4) Validate pose/heading vs Gazebo ground truth; log error. 5) Support the lane-change manoeuvre with a reliable pose/heading. |
+| Control system design | Deliver Task 1 lane following + Task 2 lane change | 1) Implement the lateral controller + speed PID; map outputs to `/cmd_vel`. 2) Tune for lane-center tracking and heading stability. 3) Implement right→left / left→right lane changes, re-center, and return. 4) Avoid oscillation/tape touches. 5) Freeze Task 1/2 gains in `config/control_gains.yaml`. |
+| Hardware integration | Assemble platform; bring sensors up in parallel | 1) Assemble chassis + compute-unit mounting. 2) Flash/verify firmware; verify `/cmd_vel` → motors. 3) Bring camera/IMU/LiDAR/encoders up over ROS 2. 4) Check mounting/frames/wiring; fix issues. 5) Record a bench bring-up log. |
+| Testing and validation | Close Task 1 and Task 2 acceptance in sim | 1) Run Task 1 criteria repeatedly (lateral offset, 0 tape touches, time). 2) Run the full Task 2 sequence (both lane changes, no collision). 3) Record bags + KPI table in `docs/logs/runs.md`. 4) File/fix regressions with owners. 5) Sign off M4 only when both tasks pass in sim. |
+| Documentation and reporting | Write simulation/estimation/control sections; log results | 1) Draft report §3 (modeling), §4 (simulation methodology), §5 (perception), §6 (state estimation), §7 (control), §8 (ROS2 implementation). 2) Insert Task 1/2 sim figures + tables. 3) Update the responsibility sheet. 4) Post the weekly log. |
 
-### Week 6 — Freeze, validate, document, submit  → **Milestone M6 (25 Dec 2026)**
+### Week 5 — Hardware validation, freeze, and submission  → **Milestones M5 (22 Dec) & M6 (25 Dec 2026)**
+
+> Hardware is the critical path now. Use the first half for bring-up and tuning, and reserve **22–25 Dec**
+> for the final freeze, report, video, and submission.
 
 | Responsibility | Weekly task | Guide steps |
 |---|---|---|
-| Robot modeling and simulation | Finalize model + MATLAB bonus | 1) Freeze model docs. 2) (Bonus) finalize Simulink + results. 3) Confirm bonus deliverables. 4) Support final report figures. |
-| ROS2 software architecture | Code freeze + reproducibility | 1) Freeze code; clean packages. 2) Final `colcon build` on a clean machine. 3) Verify `README` run instructions. 4) Ensure worlds + launch files included. 5) Tag the release. |
-| Perception and sensing | Final perception freeze | 1) Confirm thresholds in `config/`. 2) Re-run Task 1 & Task 2 perception checks. 3) Remove debug code. 4) Document final pipeline. |
-| State estimation | Final estimation validation | 1) Re-validate the EKF on the final data. 2) Freeze parameters. 3) Document metrics. |
-| Control system design | Final control validation | 1) Confirm final gains. 2) Record best runs. 3) Document stability/performance. |
-| Hardware integration | Final hardware check | 1) Verify battery/charging. 2) Pack spares + tools. 3) Confirm wireless operation. 4) Run a full dry-run. 5) Checklist sign-off. |
-| Testing and validation | Final acceptance test | 1) 3 runs per task, best time recorded. 2) Capture data + video footage. 3) Verify no tape-touch penalty risk. 4) Produce the final results table. 5) Sign off. |
-| Documentation and reporting | Finalize & submit | 1) Finalize the report (all 11 sections). 2) Finalize the responsibility sheet (§9.4). 3) Produce/edit the 5–10 min video. 4) **Make the GitHub repo public at submission.** 5) Submit everything by **25 Dec 2026**. |
+| Robot modeling and simulation | Sim-to-real model validation + final model docs | 1) Compare real logs with the sim model; adjust parameters. 2) Document the sim-to-real gap. 3) Freeze model docs/parameters. 4) Support HW tuning. 5) (Bonus) finalize Simulink only if core work is complete. |
+| ROS2 software architecture | Harden real-robot launch/config; code freeze | 1) Split sim vs real launch/config. 2) Verify all topics on HW; add startup/shutdown robustness. 3) Add logging/record toggles. 4) Run a clean `colcon build`; freeze the release branch. 5) Tag the release + verify `README` run instructions. |
+| Perception and sensing | Tune perception on the real camera and freeze thresholds | 1) Tune for real lighting/tape/shadows/glare. 2) Validate obstacle detection on real obstacles. 3) Freeze real-world thresholds in `config/`. 4) Remove debug code. 5) Log detection reliability. |
+| State estimation | Tune and validate EKF on real IMU/encoders | 1) Tune noise on real data. 2) Validate heading/position. 3) Handle real wheel slip. 4) Freeze parameters. 5) Document error metrics. |
+| Control system design | Tune both tasks on the real vehicle and freeze gains | 1) Tune lateral + speed control on HW. 2) Tune lane changes on HW. 3) Verify heading stability/no oscillation. 4) Record best runs. 5) Freeze final gains in `config/control_gains.yaml`. |
+| Hardware integration | Complete HW bring-up; field-test both tasks | 1) Assemble the complete vehicle; fix wiring/mechanical faults. 2) Field-test Task 1 & Task 2. 3) Verify battery/charging/wireless. 4) Prepare a pit kit (batteries, spares, tools). 5) Run a full dry-run + checklist sign-off. |
+| Testing and validation | Hardware acceptance + final acceptance test | 1) Run multiple trials per task; record tape touches/best times. 2) Compare against sim; regression-test fixes. 3) Final acceptance: 3 runs/task, capture data + video footage. 4) Produce the final results table. 5) Sign off M5 (22 Dec) and M6 (25 Dec). |
+| Documentation and reporting | Results, video, report, submission | 1) Draft §9 (results) and §10 (performance analysis). 2) Produce/edit the 5–10 min video. 3) Finalize all 11 report sections + the responsibility sheet. 4) **Make the GitHub repo public at submission.** 5) Submit everything by **25 Dec 2026**. |
 
 ---
 
@@ -432,7 +425,7 @@ to `main`.
 |---|---|---|---|
 | Hardware parts arrive late | blocks M3/M5 | order in W1; identify local suppliers; keep a sim-first plan | Hardware integration |
 | Camera lane detection fails under real lighting | fails Task 1/2 | adaptive HSV/edge + test on-site in W5; keep ROI robust | Perception and sensing |
-| Sim-to-real gap | HW under-performs | validate model early (W3/W5); tune on HW | Robot modeling and simulation / Control system design |
+| Sim-to-real gap | HW under-performs | validate model early (W4/W5); tune on HW | Robot modeling and simulation / Control system design |
 | Lane change oscillates / touches tape | grading penalty | tune on HW in W5; limit yaw rate | Control system design |
 | Wheel touches tape (3 pts = −1 mark) | grade loss | prioritize reliability over speed in W5 | Testing and validation |
 | Team member unavailability | slips milestones | lead + support on every responsibility (§13) | all |
@@ -469,4 +462,4 @@ to `main`.
 
 ---
 
-*Handbook version 1.1 — generated for the MCT443s course project. Keep this file authoritative; log changes in `docs/logs/`.*
+*Handbook version 1.3 — generated for the MCT443s course project. Keep this file authoritative; log changes in `docs/logs/`.*
