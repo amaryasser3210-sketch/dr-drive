@@ -3,11 +3,11 @@
 sensors:
   camera:
     enabled: true
-    device: "/dev/video0"         # USB UVC device (Logitech C270HD on Pi4)
+    device: "/dev/v4l/by-id/usb-046d_C270_HD_WEBCAM_200901010001-video-index0"         # Stable path for team's Logitech C270HD (change to /dev/video0 if using a different camera)
     topic_image: /camera/image_raw
     topic_info: /camera/camera_info
     resolution: [640, 480]
-    fps: 30
+    fps: 15
     pixel_format: bgr8            # bgr8 | rgb8
     horizontal_fov_deg: 62.0
     frame_id: camera_link

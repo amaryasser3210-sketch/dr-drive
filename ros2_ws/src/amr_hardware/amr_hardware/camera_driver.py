@@ -51,8 +51,8 @@ class CameraDriverNode(Node):
         topic_image = str(require_key(cfg, 'topic_image', 'sensors.camera'))
         topic_info = str(require_key(cfg, 'topic_info', 'sensors.camera'))
 
-        self.image_pub = self.create_publisher(Image, topic_image, 10)
-        self.info_pub = self.create_publisher(CameraInfo, topic_info, 10)
+        self.image_pub = self.create_publisher(Image, topic_image, 1)
+        self.info_pub = self.create_publisher(CameraInfo, topic_info, 1)
         self.bridge = CvBridge()
 
         self._cap: Optional[cv2.VideoCapture] = None
@@ -87,6 +87,7 @@ class CameraDriverNode(Node):
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
         cap.set(cv2.CAP_PROP_FPS, self.fps)
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
         self._cap = cap
         actual_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
