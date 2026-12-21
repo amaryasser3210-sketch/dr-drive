@@ -1,13 +1,22 @@
-# lane_detection.yaml — ROS 2 SSOT parameters for amr_perception/lane_detection_node
-# Load with:
+# lane_detection.yaml — ROS 2 SSOT parameters for amr_perception lane nodes
+# Load both nodes with:
 #   ros2 run amr_perception lane_detection_node --ros-args --params-file <repo>/config/lane_detection.yaml
+#   ros2 run amr_perception lane_logic --ros-args --params-file <repo>/config/lane_detection.yaml
+
 lane_detection_node:
+  ros__parameters:
+    image_topic: "/camera/image_raw"
+    internal_image_topic: "/perception/internal/lane_image"
+    internal_result_topic: "/perception/internal/lane_result"
+    lane_topic: "/perception/lane"
+
+lane_logic_node:
   ros__parameters:
     # Must match track.lane_width in config/lane_geometry.yaml (SSOT)
     real_lane_width_meters: 0.40
-    black_thresh: 135               # grayscale threshold for black tape (0-255)
-    roi_y_start_frac: 0.25          # top of ROI (fraction of resized frame height)
-    roi_y_end_frac: 1.0             # bottom of ROI
+    black_thresh: 95               # grayscale threshold for black tape (0-255)
+    roi_y_start_frac: 0.15          # top of ROI (fraction of resized frame height)
+    roi_y_end_frac: 0.55             # bottom of ROI
     roi_x_start_frac: 0.0           # left of ROI (keep symmetric around center)
     roi_x_end_frac: 1.0             # right of ROI
     min_vertical_gap_px: 20         # min row gap between bottom/top scan points
@@ -16,9 +25,9 @@ lane_detection_node:
     min_group_pixels: 5             # min contiguous pixels to accept a marking
     resize_width: 640
     resize_height: 480
-    camera_hfov_rad: 1.3963         # horizontal FOV (rad): Gazebo camera 80 deg; set for the real C270
+    camera_hfov_rad: 1.082          # horizontal FOV (rad): 62 deg for Logitech C270 (Gazebo was 1.3963 / 80 deg)
     max_line_width_ratio: 0.35      # dark group wider than 0.35 x gap to its neighbour = box, not tape
-    image_topic: "/camera/image_raw"
-    lane_topic: "/perception/lane"
+    internal_image_topic: "/perception/internal/lane_image"
+    internal_result_topic: "/perception/internal/lane_result"
     debug_image_topic: "/lane_debug_image"
     publish_debug_image: true

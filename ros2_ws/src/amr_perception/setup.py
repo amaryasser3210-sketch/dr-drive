@@ -20,6 +20,7 @@ setup(
     entry_points={
         'console_scripts': [
             'lane_detection_node = amr_perception.lane_detection_node:main',
+            'lane_logic = amr_perception.lane_logic:main',
             'obstacle_detection_node = amr_perception.obstacle_detection_node:main',
             'test_camera_pub = amr_perception.test_camera_pub:main',
             'test_lane_sub = amr_perception.test_lane_sub:main',
