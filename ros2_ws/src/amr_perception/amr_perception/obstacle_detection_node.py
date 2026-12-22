@@ -47,7 +47,7 @@ class UltrasonicObstacleFilter:
         self._last_filtered: Optional[float] = None
 
     def update(self, raw_range: float, sensor_min: float, sensor_max: float) -> Optional[float]:
-        """Process one Range sample. Returns filtered distance (m) if obstacle active, else None."""
+        """Process a Range sample; return filtered distance in m when active."""
         min_ok = max(self.min_valid_range_m, float(sensor_min))
         max_ok = float(sensor_max)
 
@@ -92,7 +92,9 @@ class ObstacleDetectionNode(Node):
         filter_window = int(self._require_param('filter_window', Parameter.Type.INTEGER))
         confirm_hits = int(self._require_param('confirm_hits', Parameter.Type.INTEGER))
         clear_misses = int(self._require_param('clear_misses', Parameter.Type.INTEGER))
-        self.lane_divider_y_m = float(self._require_param('lane_divider_y_m', Parameter.Type.DOUBLE))
+        self.lane_divider_y_m = float(
+            self._require_param('lane_divider_y_m', Parameter.Type.DOUBLE)
+        )
 
         self.filter = UltrasonicObstacleFilter(
             min_valid_range_m=min_valid_range_m,
@@ -122,7 +124,8 @@ class ObstacleDetectionNode(Node):
         if param.type_ == Parameter.Type.NOT_SET:
             raise RuntimeError(
                 f"Missing required parameter '{name}'. "
-                "Load SSOT config via: --ros-args --params-file <repo>/config/obstacle_detection.yaml"
+                "Load SSOT config via: "
+                "--ros-args --params-file <repo>/config/obstacle_detection.yaml"
             )
         return param.value
 

@@ -17,7 +17,7 @@ control:
     kp: 0.3                       # tuned in sim (task_sim/fake world): 1.0 zig-zags
     ki: 0.8                       # removes a 20% speed loss without overshoot problems
     kd: 0.0
-    v_target: 0.8                 # m/s, chosen in C7 (sim limit ~0.75, ultrasonic range)
+    v_target: 1.0                 # m/s, chosen in C7 (sim limit ~0.75, ultrasonic range)
 
   # Lane-change manoeuvre
   lane_change:

@@ -9,55 +9,64 @@
 // link/frame parameters in sync with config/sensor_params.yaml.
 // =============================================================================
 
-// --- UART Bridge (must match config/sensor_params.yaml -> sensors.esp32_bridge) ---
+// --- Firmware Operating Mode ---
+//   1 = Interactive USB Serial Monitor Bench Test (I2C scan, live sensors,
+//       keyboard motor tests). Disconnect Pi 4 UART wires while testing!
+//   0 = Pi 4 UART Bridge Mode (50 Hz binary telemetry 0xAA 0x55 + motor cmds 0xBB 0x66).
+// Guarded with #ifndef so PlatformIO build_flags can override it per environment.
+#ifndef FW_MODE_BENCH_TEST
+#define FW_MODE_BENCH_TEST      1
+#endif
+
+// --- UART Bridge (UART0 / Serial -> Pi 4, matches config/sensor_params.yaml) ---
+// NOTE: GPIO 1 (TX0) and GPIO 3 (RX0) are shared with the USB-UART bridge.
+//       Disconnect Pi 4 TX/RX when flashing or running USB bench tests.
+#define PIN_UART_TX             1
+#define PIN_UART_RX             3
 #define UART_BAUD_RATE          115200
-#define FRAME_FORMAT_ASCII_CSV  0       // 0 = binary (default), 1 = ASCII CSV bench debug
+#define FRAME_FORMAT_ASCII_CSV  0       // 0 = binary (default), 1 = ASCII CSV debug
 #define TELEMETRY_PERIOD_MS     20      // 50 Hz telemetry loop (dt_ms ~ 20 ms)
 #define CMD_TIMEOUT_MS          500     // Safety watchdog: stop motors if no cmd for 500 ms
 
-// --- I2C / MPU6050 IMU ---
+// --- Shared I2C Bus (MPU6050 0x68 + Hiwonder Motor Driver 0x34) ---
 #define PIN_I2C_SDA             21
 #define PIN_I2C_SCL             22
-#define I2C_CLOCK_HZ            400000
+#define I2C_CLOCK_HZ            100000  // 100 kHz for reliable shared bus with Hiwonder 0x34
+
+// --- MPU6050 IMU (I2C) ---
 #define MPU6050_ADDR            0x68    // 0x68 (AD0=GND) or 0x69 (AD0=VCC)
 #define IMU_REINIT_INTERVAL_MS  2000
 
 // --- Ultrasonic Range Sensor (HC-SR04) ---
-// NOTE: HC-SR04 ECHO outputs 5V! Use a voltage divider (e.g. 1k / 2k) to 3.3V for ESP32.
-#define PIN_US_TRIG             4
-#define PIN_US_ECHO             34      // Input-only GPIO (safe with external divider)
+// NOTE: GPIO 35 is INPUT-ONLY on ESP32, so Trig uses GPIO 32 (bidirectional)
+//       and Echo uses GPIO 35 (input-only).
+//       HC-SR04 ECHO outputs 5V — use a voltage divider (e.g. 1k / 2k) to 3.3V!
+#define PIN_US_TRIG             32
+#define PIN_US_ECHO             35
 #define ULTRASONIC_PERIOD_MS    60      // ~16.7 Hz trigger rate (avoids echo overlap)
 #define ULTRASONIC_TIMEOUT_US   25000UL // ~4.29 m max echo wait
 #define ULTRASONIC_MIN_RANGE_M  0.02f   // Matches config/sensor_params.yaml
 #define ULTRASONIC_MAX_RANGE_M  4.00f   // Matches config/sensor_params.yaml
 #define ULTRASONIC_OOR_M        5.00f   // Value > max_range -> ROS2 range_driver maps to +inf
 
-// --- Quadrature Wheel Encoders ---
-// Use GPIOs with internal pull-ups (non-strapping pins).
-#define PIN_ENC_L_A             18
-#define PIN_ENC_L_B             19
-#define PIN_ENC_R_A             32
-#define PIN_ENC_R_B             23
-#define ENC_LEFT_INVERT         0       // Set to 1 if forward rotation decrements ticks
-#define ENC_RIGHT_INVERT        0       // Set to 1 if forward rotation decrements ticks
+// --- Hiwonder 4-Channel Encoder Motor Driver (I2C 0x34) ---
+// Power Isolation: Power Hiwonder from its battery terminal and ESP32 via USB/5V.
+//                  Share common GND + SDA (21) + SCL (22) only (do NOT tie 5V pins).
+#define HIWONDER_I2C_ADDR           0x34
+#define HIWONDER_MOTOR_TYPE         3       // 1=520, 2=310, 3=JGB37-520/TT code disc, 4=TT DC, 5=L-520
+#define HIWONDER_ENCODER_POLARITY   0       // 0 or 1 (board-wide encoder polarity)
+#define HIWONDER_USE_FIXED_PWM      1       // 1 = 0x1F open-loop PWM (-100..100), 0 = 0x33 fixed speed
+#define HIWONDER_LEFT_CH            0       // M1 = index 0
+#define HIWONDER_RIGHT_CH           1       // M2 = index 1
+#define HIWONDER_REINIT_INTERVAL_MS 2000
 
-// --- Dual H-Bridge Motor Driver (L298N / TB6612FNG: IN1, IN2, PWM per motor) ---
-#define PIN_MOTOR_L_IN1         26
-#define PIN_MOTOR_L_IN2         27
-#define PIN_MOTOR_L_PWM         25
+#define MOTOR_LEFT_INVERT           0       // Set to 1 to reverse left motor direction
+#define MOTOR_RIGHT_INVERT          0       // Set to 1 to reverse right motor direction
+#define ENC_LEFT_INVERT             0       // Set to 1 if forward rotation decrements left ticks
+#define ENC_RIGHT_INVERT            0       // Set to 1 if forward rotation decrements right ticks
+#define MOTOR_DUTY_DEADBAND         0.01f   // Duties with |duty| < deadband -> stop
 
-#define PIN_MOTOR_R_IN1         14
-#define PIN_MOTOR_R_IN2         13
-#define PIN_MOTOR_R_PWM         33
-
-// Optional standby pin for TB6612FNG (set to -1 if using L298N)
-#define PIN_MOTOR_STBY          -1
-
-#define MOTOR_LEFT_INVERT       0       // Set to 1 to reverse left motor direction
-#define MOTOR_RIGHT_INVERT      0       // Set to 1 to reverse right motor direction
-#define MOTOR_PWM_FREQ_HZ       20000   // 20 kHz (above audible range)
-#define MOTOR_PWM_RES_BITS      10      // 10-bit resolution (0..1023)
-#define MOTOR_PWM_MAX           ((1 << MOTOR_PWM_RES_BITS) - 1)
-#define MOTOR_PWM_CH_LEFT       0       // Used on ESP32 Arduino Core 2.x
-#define MOTOR_PWM_CH_RIGHT      1       // Used on ESP32 Arduino Core 2.x
-#define MOTOR_DUTY_DEADBAND     0.01f   // Duties with |duty| < deadband -> stop
+// --- Interactive Bench Test Settings (used when FW_MODE_BENCH_TEST == 1) ---
+#define BENCH_PRINT_PERIOD_MS       200     // 5 Hz live sensor printout
+#define BENCH_MOTOR_TIMEOUT_MS      3000    // Auto-stop motors after 3 s without new key
+#define BENCH_TEST_DUTY             0.40f   // Default 40% duty for w/x/a/d/l/k motor tests

@@ -1,18 +1,21 @@
 // =============================================================================
 // AMR-LNS ESP32 Sensor & Motor Bridge Firmware
 //
-// Responsibilities:
-//   1. Read wheel encoders (quadrature interrupts), MPU6050 IMU (I2C), and
-//      HC-SR04 ultrasonic rangefinder (non-blocking echo interrupt).
-//   2. Stream telemetry frames to Raspberry Pi 4 over UART matching
-//      firmware/protocol/esp32_frame_v1.md and config/sensor_params.yaml.
-//   3. Receive motor commands over the same UART bridge and drive dual
-//      H-bridge motors (L298N / TB6612FNG) with a safety command watchdog.
+// Hardware Configuration:
+//   - HC-SR04 Ultrasonic:          Trig = GPIO 32, Echo = GPIO 35 (input-only, 3.3V divider)
+//   - MPU6050 IMU (I2C 0x68):      SDA = GPIO 21, SCL = GPIO 22
+//   - Hiwonder 4-Ch Driver (0x34): SDA = GPIO 21, SCL = GPIO 22 (M1=Left, M2=Right + Encoders)
+//   - Raspberry Pi 4 UART0:        TX = GPIO 1, RX = GPIO 3 (115200 8N1)
+//
+// Operating Modes (set FW_MODE_BENCH_TEST in config.h):
+//   - FW_MODE_BENCH_TEST = 1: Interactive USB Serial Monitor test menu
+//   - FW_MODE_BENCH_TEST = 0: Pi 4 binary UART telemetry & motor command bridge
 // =============================================================================
 
 #include <Arduino.h>
 #include <Wire.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "config.h"
@@ -21,55 +24,7 @@
 namespace {
 
 // -----------------------------------------------------------------------------
-// 1. Quadrature Wheel Encoders (ISR-safe)
-// -----------------------------------------------------------------------------
-portMUX_TYPE g_enc_mux = portMUX_INITIALIZER_UNLOCKED;
-volatile int32_t g_left_ticks = 0;
-volatile int32_t g_right_ticks = 0;
-
-void IRAM_ATTR isrLeftEncoderA() {
-    const int a = digitalRead(PIN_ENC_L_A);
-    const int b = digitalRead(PIN_ENC_L_B);
-    int32_t delta = (a == b) ? 1 : -1;
-#if ENC_LEFT_INVERT
-    delta = -delta;
-#endif
-    portENTER_CRITICAL_ISR(&g_enc_mux);
-    g_left_ticks += delta;
-    portEXIT_CRITICAL_ISR(&g_enc_mux);
-}
-
-void IRAM_ATTR isrRightEncoderA() {
-    const int a = digitalRead(PIN_ENC_R_A);
-    const int b = digitalRead(PIN_ENC_R_B);
-    int32_t delta = (a == b) ? 1 : -1;
-#if ENC_RIGHT_INVERT
-    delta = -delta;
-#endif
-    portENTER_CRITICAL_ISR(&g_enc_mux);
-    g_right_ticks += delta;
-    portEXIT_CRITICAL_ISR(&g_enc_mux);
-}
-
-void encodersInit() {
-    pinMode(PIN_ENC_L_A, INPUT_PULLUP);
-    pinMode(PIN_ENC_L_B, INPUT_PULLUP);
-    pinMode(PIN_ENC_R_A, INPUT_PULLUP);
-    pinMode(PIN_ENC_R_B, INPUT_PULLUP);
-
-    attachInterrupt(digitalPinToInterrupt(PIN_ENC_L_A), isrLeftEncoderA, CHANGE);
-    attachInterrupt(digitalPinToInterrupt(PIN_ENC_R_A), isrRightEncoderA, CHANGE);
-}
-
-void encodersSnapshot(int32_t &left, int32_t &right) {
-    portENTER_CRITICAL(&g_enc_mux);
-    left = g_left_ticks;
-    right = g_right_ticks;
-    portEXIT_CRITICAL(&g_enc_mux);
-}
-
-// -----------------------------------------------------------------------------
-// 2. MPU6050 IMU (Direct I2C register driver — SI units: m/s^2, rad/s)
+// 1. MPU6050 IMU (Direct I2C register driver — SI units: m/s^2, rad/s)
 // -----------------------------------------------------------------------------
 constexpr uint8_t MPU_REG_CONFIG = 0x1A;
 constexpr uint8_t MPU_REG_GYRO_CONFIG = 0x1B;
@@ -168,7 +123,8 @@ bool mpuRead(float &ax, float &ay, float &az, float &gx, float &gy, float &gz) {
 }
 
 // -----------------------------------------------------------------------------
-// 3. HC-SR04 Ultrasonic Rangefinder (Non-blocking ISR measurement)
+// 2. HC-SR04 Ultrasonic Rangefinder (Non-blocking ISR measurement)
+//    Trig = GPIO 32 (output), Echo = GPIO 35 (input-only)
 // -----------------------------------------------------------------------------
 portMUX_TYPE g_us_mux = portMUX_INITIALIZER_UNLOCKED;
 volatile uint32_t g_us_echo_start_us = 0;
@@ -255,109 +211,422 @@ void ultrasonicUpdate(uint32_t now_ms) {
 }
 
 // -----------------------------------------------------------------------------
-// 4. Dual H-Bridge Motor Driver (L298N / TB6612FNG)
+// 3. Hiwonder 4-Channel Encoder Motor Driver (I2C 0x34)
+//    Channels: M1 = Left (index 0), M2 = Right (index 1), M3/M4 = unused (0)
 // -----------------------------------------------------------------------------
+constexpr uint8_t HW_REG_ADC_BAT = 0x00;
+constexpr uint8_t HW_REG_MOTOR_TYPE = 0x14;
+constexpr uint8_t HW_REG_ENC_POLARITY = 0x15;
+constexpr uint8_t HW_REG_FIXED_PWM = 0x1F;
+constexpr uint8_t HW_REG_FIXED_SPEED = 0x33;
+constexpr uint8_t HW_REG_ENCODER_TOTAL = 0x3C;
+
+bool g_hw_ok = false;
+uint32_t g_last_hw_init_ms = 0;
 bool g_motors_active = false;
 uint32_t g_last_cmd_ms = 0;
+int32_t g_last_left_ticks = 0;
+int32_t g_last_right_ticks = 0;
 
-void pwmSetupPin(uint8_t pin, uint8_t channel) {
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-    (void)channel;
-    ledcAttach(pin, MOTOR_PWM_FREQ_HZ, MOTOR_PWM_RES_BITS);
-#else
-    ledcSetup(channel, MOTOR_PWM_FREQ_HZ, MOTOR_PWM_RES_BITS);
-    ledcAttachPin(pin, channel);
-#endif
+bool hiwonderWriteBytes(uint8_t reg, const uint8_t *data, size_t len) {
+    Wire.beginTransmission(static_cast<uint8_t>(HIWONDER_I2C_ADDR));
+    Wire.write(reg);
+    for (size_t i = 0; i < len; ++i) {
+        Wire.write(data[i]);
+    }
+    return Wire.endTransmission(true) == 0;
 }
 
-void pwmWritePin(uint8_t pin, uint8_t channel, uint32_t duty) {
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-    (void)channel;
-    ledcWrite(pin, duty);
-#else
-    (void)pin;
-    ledcWrite(channel, duty);
-#endif
+bool hiwonderReadBytes(uint8_t reg, uint8_t *buf, size_t len) {
+    // Hiwonder's MCU I2C slave expects a full STOP before the read transaction.
+    Wire.beginTransmission(static_cast<uint8_t>(HIWONDER_I2C_ADDR));
+    Wire.write(reg);
+    if (Wire.endTransmission(true) != 0) {
+        return false;
+    }
+
+    const uint8_t received = Wire.requestFrom(
+        static_cast<uint8_t>(HIWONDER_I2C_ADDR), static_cast<uint8_t>(len));
+    if (received != len) {
+        while (Wire.available() > 0) {
+            (void)Wire.read();
+        }
+        return false;
+    }
+
+    for (size_t i = 0; i < len; ++i) {
+        buf[i] = static_cast<uint8_t>(Wire.read());
+    }
+    return true;
 }
 
-void setMotorChannel(uint8_t in1, uint8_t in2, uint8_t pwm_pin, uint8_t pwm_ch,
-                     float duty, bool invert, bool brake) {
+int8_t dutyToHiwonderCmd(float duty, bool invert) {
     if (!isfinite(duty)) {
-        duty = 0.0f;
+        return 0;
     }
     if (duty > 1.0f) duty = 1.0f;
     if (duty < -1.0f) duty = -1.0f;
-    if (invert) duty = -duty;
-
     if (fabsf(duty) < MOTOR_DUTY_DEADBAND) {
-        if (brake) {
-            digitalWrite(in1, HIGH);
-            digitalWrite(in2, HIGH);
-            pwmWritePin(pwm_pin, pwm_ch, MOTOR_PWM_MAX);
+        return 0;
+    }
+    if (invert) {
+        duty = -duty;
+    }
+    long scaled = lroundf(duty * 100.0f);
+    if (scaled > 100L) scaled = 100L;
+    if (scaled < -100L) scaled = -100L;
+    return static_cast<int8_t>(scaled);
+}
+
+bool hiwonderWriteMotorArray(int8_t m0, int8_t m1, int8_t m2, int8_t m3) {
+    const uint8_t raw[4] = {
+        static_cast<uint8_t>(m0),
+        static_cast<uint8_t>(m1),
+        static_cast<uint8_t>(m2),
+        static_cast<uint8_t>(m3),
+    };
+#if HIWONDER_USE_FIXED_PWM
+    constexpr uint8_t kMotorReg = HW_REG_FIXED_PWM;
+#else
+    constexpr uint8_t kMotorReg = HW_REG_FIXED_SPEED;
+#endif
+    return hiwonderWriteBytes(kMotorReg, raw, sizeof(raw));
+}
+
+bool hiwonderInit() {
+    const uint8_t motor_type = static_cast<uint8_t>(HIWONDER_MOTOR_TYPE);
+    const uint8_t enc_pol = static_cast<uint8_t>(HIWONDER_ENCODER_POLARITY);
+
+    if (!hiwonderWriteBytes(HW_REG_MOTOR_TYPE, &motor_type, 1)) {
+        return false;
+    }
+    delay(5);
+    if (!hiwonderWriteBytes(HW_REG_ENC_POLARITY, &enc_pol, 1)) {
+        return false;
+    }
+    delay(5);
+    if (!hiwonderWriteMotorArray(0, 0, 0, 0)) {
+        return false;
+    }
+    return true;
+}
+
+bool hiwonderEnsureReady(uint32_t now_ms) {
+    if (g_hw_ok) {
+        return true;
+    }
+    if (now_ms - g_last_hw_init_ms >= HIWONDER_REINIT_INTERVAL_MS) {
+        g_last_hw_init_ms = now_ms;
+        g_hw_ok = hiwonderInit();
+    }
+    return g_hw_ok;
+}
+
+bool hiwonderSetMotors(float left_duty, float right_duty, uint32_t now_ms) {
+    if (!hiwonderEnsureReady(now_ms)) {
+        g_motors_active = false;
+        return false;
+    }
+
+    int8_t cmds[4] = {0, 0, 0, 0};
+    const int8_t left_cmd = dutyToHiwonderCmd(left_duty, MOTOR_LEFT_INVERT != 0);
+    const int8_t right_cmd = dutyToHiwonderCmd(right_duty, MOTOR_RIGHT_INVERT != 0);
+
+    cmds[HIWONDER_LEFT_CH] = left_cmd;
+    cmds[HIWONDER_RIGHT_CH] = right_cmd;
+
+    if (!hiwonderWriteMotorArray(cmds[0], cmds[1], cmds[2], cmds[3])) {
+        g_hw_ok = false;
+        g_motors_active = false;
+        return false;
+    }
+
+    g_motors_active = (left_cmd != 0) || (right_cmd != 0);
+    return true;
+}
+
+void stopMotors(uint32_t now_ms) {
+    (void)hiwonderSetMotors(0.0f, 0.0f, now_ms);
+    g_motors_active = false;
+}
+
+bool hiwonderReadEncoders(int32_t &left, int32_t &right, uint32_t now_ms) {
+    if (!hiwonderEnsureReady(now_ms)) {
+        left = g_last_left_ticks;
+        right = g_last_right_ticks;
+        return false;
+    }
+
+    uint8_t raw[16] = {0};
+    if (!hiwonderReadBytes(HW_REG_ENCODER_TOTAL, raw, sizeof(raw))) {
+        g_hw_ok = false;
+        left = g_last_left_ticks;
+        right = g_last_right_ticks;
+        return false;
+    }
+
+    int32_t totals[4] = {0, 0, 0, 0};
+    memcpy(totals, raw, sizeof(totals));
+
+    int32_t l_ticks = totals[HIWONDER_LEFT_CH];
+    int32_t r_ticks = totals[HIWONDER_RIGHT_CH];
+#if ENC_LEFT_INVERT
+    l_ticks = -l_ticks;
+#endif
+#if ENC_RIGHT_INVERT
+    r_ticks = -r_ticks;
+#endif
+
+    g_last_left_ticks = l_ticks;
+    g_last_right_ticks = r_ticks;
+    left = l_ticks;
+    right = r_ticks;
+    return true;
+}
+
+#if FW_MODE_BENCH_TEST
+// -----------------------------------------------------------------------------
+// 4A. Interactive Bench Test Mode (USB Serial Monitor, 115200 baud)
+// -----------------------------------------------------------------------------
+bool g_bench_stream = false;
+uint32_t g_last_bench_print_ms = 0;
+char g_bench_line[64];
+size_t g_bench_line_len = 0;
+
+bool hiwonderResetEncoders(uint32_t now_ms) {
+    if (!hiwonderEnsureReady(now_ms)) {
+        return false;
+    }
+    const uint8_t zeros[16] = {0};
+    if (!hiwonderWriteBytes(HW_REG_ENCODER_TOTAL, zeros, sizeof(zeros))) {
+        g_hw_ok = false;
+        return false;
+    }
+    g_last_left_ticks = 0;
+    g_last_right_ticks = 0;
+    return true;
+}
+
+bool hiwonderReadBatteryMv(uint16_t &mv, uint32_t now_ms) {
+    if (!hiwonderEnsureReady(now_ms)) {
+        mv = 0;
+        return false;
+    }
+    uint8_t raw[2] = {0, 0};
+    if (!hiwonderReadBytes(HW_REG_ADC_BAT, raw, sizeof(raw))) {
+        g_hw_ok = false;
+        mv = 0;
+        return false;
+    }
+    mv = static_cast<uint16_t>(raw[0] | (static_cast<uint16_t>(raw[1]) << 8));
+    return true;
+}
+
+void printI2cScan() {
+    Serial.printf("\n[I2C] Scanning SDA=%d, SCL=%d @ %lu Hz...\n",
+                  PIN_I2C_SDA, PIN_I2C_SCL, static_cast<unsigned long>(I2C_CLOCK_HZ));
+    int count = 0;
+    for (uint8_t addr = 0x08; addr <= 0x77; ++addr) {
+        Wire.beginTransmission(addr);
+        if (Wire.endTransmission(true) == 0) {
+            const char *tag = "";
+            if (addr == MPU6050_ADDR) {
+                tag = "  <-- MPU6050 IMU";
+            } else if (addr == HIWONDER_I2C_ADDR) {
+                tag = "  <-- Hiwonder Motor Driver";
+            }
+            Serial.printf("  Found 0x%02X%s\n", addr, tag);
+            ++count;
+        }
+    }
+    if (count == 0) {
+        Serial.println("  No I2C devices found! Check SDA(21), SCL(22), GND, and power.");
+    } else {
+        Serial.printf("  Total I2C devices: %d\n", count);
+    }
+}
+
+void printBenchMenu() {
+    Serial.println("\n============================================================");
+    Serial.println("  AMR-LNS ESP32 BENCH TEST MODE (115200 baud, Newline)");
+    Serial.printf("  US: Trig=%d Echo=%d | I2C: SDA=%d SCL=%d | UART0: TX=%d RX=%d\n",
+                  PIN_US_TRIG, PIN_US_ECHO, PIN_I2C_SDA, PIN_I2C_SCL,
+                  PIN_UART_TX, PIN_UART_RX);
+    Serial.printf("  Hiwonder 0x%02X: type=%d, mode=%s, L=M%d, R=M%d\n",
+                  HIWONDER_I2C_ADDR, HIWONDER_MOTOR_TYPE,
+                  HIWONDER_USE_FIXED_PWM ? "PWM(0x1F)" : "SPEED(0x33)",
+                  HIWONDER_LEFT_CH + 1, HIWONDER_RIGHT_CH + 1);
+    Serial.println("------------------------------------------------------------");
+    Serial.println("  i         : Scan I2C bus & re-init MPU6050 + Hiwonder");
+    Serial.println("  s         : Toggle live sensor stream (5 Hz)");
+    Serial.println("  r         : Print one sensor snapshot");
+    Serial.println("  z         : Zero Hiwonder encoder counts");
+    Serial.println("  l / k     : Test Left motor / Right motor (+40% duty)");
+    Serial.println("  w / x     : Drive Forward (+40%) / Reverse (-40%)");
+    Serial.println("  a / d     : Spin Left / Spin Right (40%)");
+    Serial.println("  m <L> <R> : Custom motor duty [-1.0 .. 1.0], e.g. m 0.3 -0.3");
+    Serial.println("  0 / SPACE : STOP motors immediately");
+    Serial.println("  h         : Show this help menu");
+    Serial.printf("  (Safety: motors auto-stop after %u ms without new command)\n",
+                  static_cast<unsigned int>(BENCH_MOTOR_TIMEOUT_MS));
+    Serial.println("============================================================\n");
+}
+
+void printSensorSnapshot(uint32_t now_ms) {
+    float ax = 0.0f, ay = 0.0f, az = 0.0f;
+    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    int32_t left_ticks = 0, right_ticks = 0;
+    uint16_t vbat_mv = 0;
+
+    const bool imu_ok = mpuRead(ax, ay, az, gx, gy, gz);
+    const bool enc_ok = hiwonderReadEncoders(left_ticks, right_ticks, now_ms);
+    const bool bat_ok = hiwonderReadBatteryMv(vbat_mv, now_ms);
+
+    Serial.printf("IMU[%s] a=(%6.2f,%6.2f,%6.2f) g=(%6.2f,%6.2f,%6.2f) | "
+                  "US=%5.3fm | HW[%s] L=%ld R=%ld | Vbat=%s%.2fV\n",
+                  imu_ok ? "OK" : "--", ax, ay, az, gx, gy, gz,
+                  g_last_distance_m,
+                  enc_ok ? "OK" : "--",
+                  static_cast<long>(left_ticks), static_cast<long>(right_ticks),
+                  bat_ok ? "" : "~",
+                  static_cast<float>(vbat_mv) * 0.001f);
+}
+
+void benchDrive(float left_duty, float right_duty, const char *label, uint32_t now_ms) {
+    g_last_cmd_ms = now_ms;
+    const bool ok = hiwonderSetMotors(left_duty, right_duty, now_ms);
+    Serial.printf("[MOTOR] %s (L=%.2f, R=%.2f) -> %s\n",
+                  label, left_duty, right_duty, ok ? "OK" : "I2C FAIL (check 0x34)");
+}
+
+void handleBenchCommand(const char *line, uint32_t now_ms) {
+    while (*line == ' ' || *line == '\t') {
+        ++line;
+    }
+
+    // Empty line or '0' -> immediate STOP
+    if (*line == '\0' || strcmp(line, "0") == 0) {
+        stopMotors(now_ms);
+        Serial.println("[MOTOR] STOP");
+        return;
+    }
+
+    if (line[0] == 'm' || line[0] == 'M') {
+        float l = 0.0f, r = 0.0f;
+        if (sscanf(line + 1, "%f %f", &l, &r) == 2) {
+            benchDrive(l, r, "CUSTOM", now_ms);
         } else {
-            digitalWrite(in1, LOW);
-            digitalWrite(in2, LOW);
-            pwmWritePin(pwm_pin, pwm_ch, 0);
+            Serial.println("[ERR] Usage: m <left_duty> <right_duty>  (e.g. m 0.35 -0.35)");
         }
         return;
     }
 
-    const uint32_t pwm_val = static_cast<uint32_t>(fabsf(duty) * static_cast<float>(MOTOR_PWM_MAX));
-    if (duty > 0.0f) {
-        digitalWrite(in1, HIGH);
-        digitalWrite(in2, LOW);
-    } else {
-        digitalWrite(in1, LOW);
-        digitalWrite(in2, HIGH);
+    switch (line[0]) {
+        case 'h':
+        case 'H':
+        case '?':
+            printBenchMenu();
+            break;
+
+        case 'i':
+        case 'I':
+            printI2cScan();
+            g_imu_ok = mpuInit();
+            g_last_imu_init_ms = now_ms;
+            g_hw_ok = hiwonderInit();
+            g_last_hw_init_ms = now_ms;
+            Serial.printf("[INIT] MPU6050(0x%02X)=%s | Hiwonder(0x%02X)=%s\n",
+                          MPU6050_ADDR, g_imu_ok ? "OK" : "FAIL",
+                          HIWONDER_I2C_ADDR, g_hw_ok ? "OK" : "FAIL");
+            break;
+
+        case 's':
+        case 'S':
+            g_bench_stream = !g_bench_stream;
+            Serial.printf("[STREAM] Live sensor printout: %s\n",
+                          g_bench_stream ? "ON" : "OFF");
+            break;
+
+        case 'r':
+        case 'R':
+            printSensorSnapshot(now_ms);
+            break;
+
+        case 'z':
+        case 'Z':
+            Serial.printf("[ENC] Reset -> %s\n",
+                          hiwonderResetEncoders(now_ms) ? "OK" : "I2C FAIL");
+            break;
+
+        case 'w':
+        case 'W':
+            benchDrive(BENCH_TEST_DUTY, BENCH_TEST_DUTY, "FORWARD", now_ms);
+            break;
+
+        case 'x':
+        case 'X':
+            benchDrive(-BENCH_TEST_DUTY, -BENCH_TEST_DUTY, "REVERSE", now_ms);
+            break;
+
+        case 'a':
+        case 'A':
+            benchDrive(-BENCH_TEST_DUTY, BENCH_TEST_DUTY, "SPIN LEFT", now_ms);
+            break;
+
+        case 'd':
+        case 'D':
+            benchDrive(BENCH_TEST_DUTY, -BENCH_TEST_DUTY, "SPIN RIGHT", now_ms);
+            break;
+
+        case 'l':
+        case 'L':
+            benchDrive(BENCH_TEST_DUTY, 0.0f, "LEFT ONLY", now_ms);
+            break;
+
+        case 'k':
+        case 'K':
+            benchDrive(0.0f, BENCH_TEST_DUTY, "RIGHT ONLY", now_ms);
+            break;
+
+        default:
+            Serial.printf("[ERR] Unknown command '%s'. Type 'h' for help.\n", line);
+            break;
     }
-    pwmWritePin(pwm_pin, pwm_ch, pwm_val);
 }
 
-void stopMotors(bool brake) {
-    setMotorChannel(PIN_MOTOR_L_IN1, PIN_MOTOR_L_IN2, PIN_MOTOR_L_PWM,
-                    MOTOR_PWM_CH_LEFT, 0.0f, MOTOR_LEFT_INVERT != 0, brake);
-    setMotorChannel(PIN_MOTOR_R_IN1, PIN_MOTOR_R_IN2, PIN_MOTOR_R_PWM,
-                    MOTOR_PWM_CH_RIGHT, 0.0f, MOTOR_RIGHT_INVERT != 0, brake);
-    g_motors_active = false;
+void pollBenchSerial(uint32_t now_ms) {
+    while (Serial.available() > 0) {
+        const char c = static_cast<char>(Serial.read());
+        if (c == '\r') {
+            continue;
+        }
+        if (c == '\n') {
+            g_bench_line[g_bench_line_len] = '\0';
+            handleBenchCommand(g_bench_line, now_ms);
+            g_bench_line_len = 0;
+        } else if (g_bench_line_len < sizeof(g_bench_line) - 1) {
+            g_bench_line[g_bench_line_len++] = c;
+        } else {
+            g_bench_line_len = 0;
+        }
+    }
 }
 
+#else
+// -----------------------------------------------------------------------------
+// 4B. Pi 4 UART Bridge Mode (Binary 0xAA 0x55 Telemetry + 0xBB 0x66 Commands)
+// -----------------------------------------------------------------------------
 void applyMotorCommand(const amr_proto::MotorCmdPayload &cmd, uint32_t now_ms) {
     const bool estop = (cmd.flags & amr_proto::CMD_FLAG_ESTOP) != 0;
-    const bool brake = (cmd.flags & amr_proto::CMD_FLAG_BRAKE) != 0;
 
     g_last_cmd_ms = now_ms;
     if (estop) {
-        stopMotors(true);
+        stopMotors(now_ms);
         return;
     }
-
-    setMotorChannel(PIN_MOTOR_L_IN1, PIN_MOTOR_L_IN2, PIN_MOTOR_L_PWM,
-                    MOTOR_PWM_CH_LEFT, cmd.left_duty, MOTOR_LEFT_INVERT != 0, brake);
-    setMotorChannel(PIN_MOTOR_R_IN1, PIN_MOTOR_R_IN2, PIN_MOTOR_R_PWM,
-                    MOTOR_PWM_CH_RIGHT, cmd.right_duty, MOTOR_RIGHT_INVERT != 0, brake);
-    g_motors_active = (fabsf(cmd.left_duty) >= MOTOR_DUTY_DEADBAND) ||
-                      (fabsf(cmd.right_duty) >= MOTOR_DUTY_DEADBAND);
+    (void)hiwonderSetMotors(cmd.left_duty, cmd.right_duty, now_ms);
 }
 
-void motorsInit() {
-    pinMode(PIN_MOTOR_L_IN1, OUTPUT);
-    pinMode(PIN_MOTOR_L_IN2, OUTPUT);
-    pinMode(PIN_MOTOR_R_IN1, OUTPUT);
-    pinMode(PIN_MOTOR_R_IN2, OUTPUT);
-
-#if PIN_MOTOR_STBY >= 0
-    pinMode(PIN_MOTOR_STBY, OUTPUT);
-    digitalWrite(PIN_MOTOR_STBY, HIGH);
-#endif
-
-    pwmSetupPin(PIN_MOTOR_L_PWM, MOTOR_PWM_CH_LEFT);
-    pwmSetupPin(PIN_MOTOR_R_PWM, MOTOR_PWM_CH_RIGHT);
-    stopMotors(false);
-}
-
-// -----------------------------------------------------------------------------
-// 5. UART Motor Command Receiver (Pi 4 -> ESP32)
-// -----------------------------------------------------------------------------
 #if FRAME_FORMAT_ASCII_CSV
 char g_rx_line[64];
 size_t g_rx_line_len = 0;
@@ -453,9 +722,6 @@ void pollMotorCommands(uint32_t now_ms) {
 }
 #endif
 
-// -----------------------------------------------------------------------------
-// 6. UART Telemetry Transmitter (ESP32 -> Pi 4)
-// -----------------------------------------------------------------------------
 uint32_t g_last_telem_ms = 0;
 
 void sendTelemetry(uint32_t now_ms) {
@@ -467,7 +733,7 @@ void sendTelemetry(uint32_t now_ms) {
     int32_t left_ticks = 0, right_ticks = 0;
 
     mpuRead(ax, ay, az, gx, gy, gz);
-    encodersSnapshot(left_ticks, right_ticks);
+    hiwonderReadEncoders(left_ticks, right_ticks, now_ms);
 
     amr_proto::TelemetryPayload p{};
     p.ax = ax;
@@ -496,6 +762,7 @@ void sendTelemetry(uint32_t now_ms) {
     Serial.write(reinterpret_cast<const uint8_t *>(&frame), sizeof(frame));
 #endif
 }
+#endif // FW_MODE_BENCH_TEST
 
 } // namespace
 
@@ -506,32 +773,59 @@ void setup() {
     Serial.begin(UART_BAUD_RATE);
     Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_CLOCK_HZ);
 
-    motorsInit();
-    encodersInit();
     ultrasonicInit();
 
+    const uint32_t now_ms = millis();
     g_imu_ok = mpuInit();
-    g_last_imu_init_ms = millis();
-    g_last_telem_ms = millis();
-    g_last_cmd_ms = millis();
+    g_last_imu_init_ms = now_ms;
+
+    g_hw_ok = hiwonderInit();
+    g_last_hw_init_ms = now_ms;
+    g_last_cmd_ms = now_ms;
+
+#if FW_MODE_BENCH_TEST
+    delay(300);
+    printBenchMenu();
+    printI2cScan();
+    Serial.printf("[INIT] MPU6050(0x%02X)=%s | Hiwonder(0x%02X)=%s\n\n",
+                  MPU6050_ADDR, g_imu_ok ? "OK" : "FAIL",
+                  HIWONDER_I2C_ADDR, g_hw_ok ? "OK" : "FAIL");
+    g_last_bench_print_ms = millis();
+#else
+    g_last_telem_ms = now_ms;
+#endif
 }
 
 void loop() {
     const uint32_t now_ms = millis();
 
+    // Non-blocking ultrasonic trigger & echo processing (both modes)
+    ultrasonicUpdate(now_ms);
+
+#if FW_MODE_BENCH_TEST
+    pollBenchSerial(now_ms);
+
+    if (g_motors_active && (now_ms - g_last_cmd_ms > BENCH_MOTOR_TIMEOUT_MS)) {
+        stopMotors(now_ms);
+        Serial.println("[MOTOR] Auto-stop (bench safety timeout)");
+    }
+
+    if (g_bench_stream && (now_ms - g_last_bench_print_ms >= BENCH_PRINT_PERIOD_MS)) {
+        g_last_bench_print_ms = now_ms;
+        printSensorSnapshot(now_ms);
+    }
+#else
     // 1. Poll incoming motor commands from Pi 4
     pollMotorCommands(now_ms);
 
     // 2. Safety watchdog: stop motors if command stream times out
     if (g_motors_active && (now_ms - g_last_cmd_ms > CMD_TIMEOUT_MS)) {
-        stopMotors(false);
+        stopMotors(now_ms);
     }
 
-    // 3. Non-blocking ultrasonic trigger & echo processing
-    ultrasonicUpdate(now_ms);
-
-    // 4. Periodic sensor telemetry transmission
+    // 3. Periodic 50 Hz sensor telemetry transmission
     if (now_ms - g_last_telem_ms >= TELEMETRY_PERIOD_MS) {
         sendTelemetry(now_ms);
     }
+#endif
 }

@@ -11,7 +11,7 @@ from std_msgs.msg import Float32MultiArray
 
 
 class LaneLogicNode(Node):
-    """Subscribes to internal camera images, runs lane detection, publishes errors and debug ROI."""
+    """Subscribe to internal images, detect lanes, and publish errors and debug ROI."""
 
     def __init__(self):
         super().__init__('lane_logic_node')
@@ -114,12 +114,16 @@ class LaneLogicNode(Node):
 
     def _get_lane_center(self, binary_mask, y_row):
         """
-        Finds the two lane boundary lines closest to the camera center on a
-        given horizontal row, supporting multi-lane (e.g., 3-line) tracks and
-        off-center robot poses.
+        Find the two lane boundaries closest to the camera center on one row.
 
-        Returns:
-            (lane_center_x, lane_width_px) or (None, None) if fewer than 2 lines are found.
+        Supports multi-lane (e.g., 3-line) tracks and off-center robot poses.
+
+        Returns
+        -------
+        tuple
+            ``(lane_center_x, lane_width_px)``, or ``(None, None)`` if fewer
+            than two lines are found.
+
         """
         row = binary_mask[y_row, :]
         white_pixels = np.where(row > 0)[0]
@@ -155,11 +159,14 @@ class LaneLogicNode(Node):
 
     def _process_frame(self, frame):
         """
-        Processes a raw BGR camera frame and estimates lane-following errors.
+        Process a raw BGR camera frame and estimate lane-following errors.
 
-        Returns:
-            tuple: (lateral_offset_meters, heading_error_radians, output_image)
-                   Returns (None, None, output_image) if a valid lane cannot be detected.
+        Returns
+        -------
+        tuple
+            ``(lateral_offset_meters, heading_error_radians, output_image)``;
+            ``(None, None, output_image)`` if no valid lane is detected.
+
         """
         # Standardize resolution so pixel thresholds and scan steps remain consistent.
         img = cv2.resize(frame, (self.resize_width, self.resize_height))
@@ -258,7 +265,8 @@ class LaneLogicNode(Node):
                 cv2.circle(canvas, (bottom_lane_center_x, bottom_row_y), 6, (0, 0, 255), -1)
                 cv2.circle(canvas, (top_lane_center_x, top_row_y), 6, (0, 0, 255), -1)
 
-            return lateral_offset_meters, heading_error_radians, np.hstack((output_image, mask_bgr))
+            debug_image = np.hstack((output_image, mask_bgr))
+            return lateral_offset_meters, heading_error_radians, debug_image
 
         return None, None, np.hstack((output_image, mask_bgr))
 

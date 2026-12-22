@@ -185,7 +185,8 @@ environment.
 ### 9.2 ROS2 node graph (target)
 
 ```
- [camera_driver] --/camera/image_raw--> [lane_detection_node] --/perception/lane------+
+ [camera_driver] --/camera/image_raw--> [lane_detection_node] --/perception/internal/lane_image--> [lane_logic_node]
+ [lane_logic_node] --/perception/internal/lane_result--> [lane_detection_node] --/perception/lane------+
  [imu_driver]    --/imu/data---------> [localization_node]    --/state_estimate-----+--> [motion_controller_node] --/cmd_vel--> [robot_driver]
  [lidar/ultra]   --/scan or /range---> [obstacle_detection]   --/perception/obstacles-+                                          (sim: Gazebo plugin
  [encoders]      --/joint_states-----> [localization_node]    --/odom----------------+                                            hw: serial motor ctrl)
@@ -201,7 +202,8 @@ environment.
 | `imu_driver` | amr_hardware / sim | — | `/imu/data` |
 | `range_driver` | amr_hardware / sim | — | `/scan` (LiDAR) or `/range` (ultrasonic) |
 | `wheel_encoder_driver` | amr_hardware / sim | — | `/joint_states` |
-| `lane_detection_node` | amr_perception | `/camera/image_raw` | `/perception/lane` |
+| `lane_detection_node` | amr_perception | `/camera/image_raw`, `/perception/internal/lane_result` | `/perception/internal/lane_image`, `/perception/lane` |
+| `lane_logic_node` (executable `lane_logic`) | amr_perception | `/perception/internal/lane_image` | `/perception/internal/lane_result`, `/lane_debug_image` |
 | `obstacle_detection_node` | amr_perception | `/scan` or `/range` | `/perception/obstacles` |
 | `localization_node` | amr_localization | `/joint_states`, `/imu/data` | `/odom`, `/state_estimate`, TF |
 | `mission_fsm_node` | amr_control | `/perception/*`, `/state_estimate` | `/mission/state` |

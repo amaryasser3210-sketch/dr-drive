@@ -25,8 +25,13 @@ def _default_config_dir() -> str:
     return ''
 
 
-def _node(pkg: str, exe: str, params_file: str = '') -> Node:
-    kwargs = {'package': pkg, 'executable': exe, 'name': exe, 'output': 'screen'}
+def _node(pkg: str, exe: str, params_file: str = '', name: str = '') -> Node:
+    kwargs = {
+        'package': pkg,
+        'executable': exe,
+        'name': name or exe,
+        'output': 'screen',
+    }
     if params_file:
         kwargs['parameters'] = [params_file]
     return Node(**kwargs)
@@ -40,10 +45,21 @@ def _control_node(exe: str, config_dir: str) -> Node:
 
 def _launch_setup(context, *_args, **_kwargs):
     config_dir = LaunchConfiguration('config_dir').perform(context)
+    lane_params = os.path.join(config_dir, 'lane_detection.yaml')
+    obstacle_params = os.path.join(config_dir, 'obstacle_detection.yaml')
+    localization_params = os.path.join(config_dir, 'localization.yaml')
     return [
-        _node('amr_perception', 'lane_detection_node', os.path.join(config_dir, 'lane_detection.yaml')),
-        _node('amr_perception', 'obstacle_detection_node', os.path.join(config_dir, 'obstacle_detection.yaml')),
-        _node('amr_localization', 'localization_node', os.path.join(config_dir, 'localization.yaml')),
+        _node('amr_perception', 'lane_detection_node', lane_params),
+        # The executable is `lane_logic`, but the node name must stay `lane_logic_node`
+        # so ROS 2 matches the lane_logic_node: ros__parameters group in lane_detection.yaml.
+        _node(
+            'amr_perception',
+            'lane_logic',
+            lane_params,
+            name='lane_logic_node',
+        ),
+        _node('amr_perception', 'obstacle_detection_node', obstacle_params),
+        _node('amr_localization', 'localization_node', localization_params),
         _control_node('mission_fsm_node', config_dir),
         _control_node('motion_controller_node', config_dir),
     ]
