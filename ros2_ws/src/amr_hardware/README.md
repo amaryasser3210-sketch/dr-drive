@@ -10,7 +10,7 @@
 | `imu_driver` | IMU from decoded ESP32 packet | `/hw/esp32/packet` | `/imu/data` (`sensor_msgs/Imu`) |
 | `range_driver` | Ultrasonic from decoded ESP32 packet | `/hw/esp32/packet` | `/range` (`sensor_msgs/Range`) |
 | `wheel_encoder_driver` | Encoders from decoded ESP32 packet | `/hw/esp32/packet` | `/joint_states` (`sensor_msgs/JointState`) |
-| `motor_driver` *(TBD)* | `/cmd_vel` → motor PWM (serial to MCU) | `/cmd_vel` | — |
+| `motor_driver` | `/cmd_vel` `(v, w)` → differential wheel duties | `/cmd_vel` (`geometry_msgs/Twist`) | `/hw/esp32/motor_cmd` (`std_msgs/String` JSON) |
 
 ## SSOT Configuration
 - All ports, baud rates, topics, frame IDs, resolution/FPS, covariances, range limits, joint names, and the ESP32 frame schema load from `config/sensor_params.yaml` (and `encoder_ticks_per_rev` from `config/robot_params.yaml`).

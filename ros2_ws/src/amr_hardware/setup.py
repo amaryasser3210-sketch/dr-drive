@@ -27,6 +27,7 @@ setup(
             'camera_driver = amr_hardware.camera_driver:main',
             'esp32_bridge = amr_hardware.esp32_bridge:main',
             'imu_driver = amr_hardware.imu_driver:main',
+            'motor_driver = amr_hardware.motor_driver:main',
             'range_driver = amr_hardware.range_driver:main',
             'wheel_encoder_driver = amr_hardware.wheel_encoder_driver:main',
         ],

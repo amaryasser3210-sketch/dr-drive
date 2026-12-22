@@ -78,6 +78,7 @@ sensors:
     timeout_ms: 100
     reconnect_interval_s: 2.0
     raw_topic: /hw/esp32/packet   # internal decoded-packet topic (JSON), consumed by sensor drivers
+    cmd_topic: /hw/esp32/motor_cmd # internal motor-command topic (JSON: left_duty, right_duty, flags)
     # Frame structure is a shared contract: keep in sync with firmware/protocol/.
     # Change this schema when the ESP32 payload changes; drivers decode by this definition.
     frame:
@@ -98,3 +99,29 @@ sensors:
         - {name: encoders.left_ticks,  type: int32,   unit: ticks}
         - {name: encoders.right_ticks, type: int32,   unit: ticks}
         - {name: encoders.dt_ms,       type: uint16,  unit: ms}
+    # Pi 4 -> ESP32 motor command frame (matches firmware/include/protocol.h MotorCmdPayload).
+    cmd_frame:
+      format: binary              # binary | ascii_csv
+      version: 1
+      little_endian: true
+      header: [0xBB, 0x66]
+      ascii_prefix: "CMD,"
+      keepalive_hz: 10.0          # Must exceed 2 Hz to satisfy ESP32 500 ms CMD_TIMEOUT_MS
+      fields:
+        - {name: left_duty,  type: float32, unit: normalized}
+        - {name: right_duty, type: float32, unit: normalized}
+        - {name: flags,      type: uint8,   unit: bitmask}
+
+  # Motor driver: converts /cmd_vel (v, w) -> /hw/esp32/motor_cmd (left_duty, right_duty, flags).
+  motors:
+    enabled: true
+    cmd_vel_topic: /cmd_vel
+    motor_cmd_topic: /hw/esp32/motor_cmd
+    max_wheel_speed_mps: 0.60     # m/s at duty=1.0 (measure & calibrate on real robot)
+    max_duty: 1.0                 # safety cap on |duty| in [0.0, 1.0]
+    min_duty: 0.0                 # deadband boost for non-zero commands (0.0 = off)
+    left_scale: 1.0               # left motor trim multiplier
+    right_scale: 1.0              # right motor trim multiplier
+    cmd_timeout_s: 0.4            # stop motors if /cmd_vel is stale
+    publish_hz: 20.0              # > 2 Hz to satisfy ESP32 500 ms CMD_TIMEOUT_MS
+    brake_on_zero: true           # send CMD_FLAG_BRAKE (0x02) when stopping
