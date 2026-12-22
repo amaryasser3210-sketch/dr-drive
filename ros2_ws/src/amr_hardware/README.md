@@ -6,7 +6,7 @@
 | Node | Role | Subscribes | Publishes |
 |---|---|---|---|
 | `camera_driver` | USB Logitech C270HD via OpenCV | — | `/camera/image_raw`, `/camera/camera_info` |
-| `esp32_bridge` | Single UART owner for ESP32 frame decode | — | `/hw/esp32/packet` (`std_msgs/String` JSON) |
+| `esp32_bridge` | Single UART owner for ESP32 telemetry RX & motor TX | `/hw/esp32/motor_cmd` (`std_msgs/String` JSON) | `/hw/esp32/packet` (`std_msgs/String` JSON) |
 | `imu_driver` | IMU from decoded ESP32 packet | `/hw/esp32/packet` | `/imu/data` (`sensor_msgs/Imu`) |
 | `range_driver` | Ultrasonic from decoded ESP32 packet | `/hw/esp32/packet` | `/range` (`sensor_msgs/Range`) |
 | `wheel_encoder_driver` | Encoders from decoded ESP32 packet | `/hw/esp32/packet` | `/joint_states` (`sensor_msgs/JointState`) |
@@ -22,9 +22,15 @@
 # Install pyserial on Pi4 if not present
 sudo apt install python3-serial
 
-# Build & launch all enabled hardware drivers
+# Build & launch all enabled hardware drivers (ROS 2)
 cd ros2_ws && colcon build --symlink-install --packages-select amr_hardware && source install/setup.bash
 ros2 launch amr_hardware hardware_drivers.launch.py
+
+# Standalone (no ROS 2 required) ESP32 bench test — telemetry RX + motor TX
+sudo apt install -y python3-yaml python3-serial
+python3 ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py --standalone --port /dev/ttyUSB0
+python3 ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py --standalone --port /dev/ttyUSB0 --cmd 0.4,0.4 --duration 2.0
+python3 ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py --standalone --port /dev/ttyUSB0 --interactive
 ```
 
 ## Related
