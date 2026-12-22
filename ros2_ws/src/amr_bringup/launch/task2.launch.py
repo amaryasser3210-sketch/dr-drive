@@ -1,4 +1,4 @@
-"""Task 2: lane following with two obstacles and lane changes (Gazebo + full stack).
+"""Task 2: lane following with two obstacles and lane changes (core stack; skips amr_description & amr_simulation).
 
     ros2 launch amr_bringup task2.launch.py              # run the task
     ros2 launch amr_bringup task2.launch.py demo:=true   # + rqt_graph and the lane camera view
@@ -19,13 +19,11 @@ def generate_launch_description():
     demo = LaunchConfiguration('demo')
 
     return LaunchDescription([
-        DeclareLaunchArgument('gui', default_value='true', description='Gazebo GUI'),
         DeclareLaunchArgument('demo', default_value='false',
                               description='Also open rqt_graph and the lane debug image'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(bringup_share, 'launch', 'sim_full.launch.py')),
-            launch_arguments={'world': 'two_lane', 'gui': LaunchConfiguration('gui')}.items(),
+                os.path.join(bringup_share, 'launch', 'core.launch.py')),
         ),
         # Progress-day views: node/topic graph and what the camera detects
         ExecuteProcess(cmd=['rqt_graph'], condition=IfCondition(demo), output='screen'),

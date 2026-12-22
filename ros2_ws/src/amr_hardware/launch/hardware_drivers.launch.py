@@ -45,6 +45,7 @@ def _launch_setup(context, *_args, **_kwargs):
             )
 
     add_if_enabled('esp32_bridge', 'esp32_bridge')
+    add_if_enabled('motors', 'motor_driver')
     add_if_enabled('camera', 'camera_driver')
     add_if_enabled('imu', 'imu_driver')
     add_if_enabled('ultrasonic', 'range_driver')

@@ -526,7 +526,7 @@ def _build_standalone_argparser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--port',
         default=None,
-        help='Override serial port from config/sensor_params.yaml (e.g. /dev/ttyUSB0).',
+        help='Override serial port from config/sensor_params.yaml (e.g. /dev/serial0).',
     )
     parser.add_argument(
         '--baud',
