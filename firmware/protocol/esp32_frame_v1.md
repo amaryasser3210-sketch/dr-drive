@@ -3,7 +3,7 @@
 > **Shared contract:** Keep this document in sync with `config/sensor_params.yaml` (`sensors.esp32_bridge.frame`) and `ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py`.
 
 ## Link Settings (from `config/sensor_params.yaml`)
-- **Transport:** UART / USB-serial (`/dev/ttyUSB0` or `/dev/serial0`)
+- **Transport:** Pi 4 GPIO UART (`/dev/serial0`, GPIO 14 TX / GPIO 15 RX; `/dev/ttyUSB0` for USB-serial bench fallback)
 - **Baud rate:** `115200` (8N1)
 - **Endianness:** Little-endian (`little_endian: true`)
 

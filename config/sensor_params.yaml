@@ -73,7 +73,7 @@ sensors:
   # ESP32 UART bridge (single serial owner). IMU/range/encoders are decoded from this frame.
   esp32_bridge:
     enabled: true
-    port: /dev/ttyUSB0            # Pi4 UART/USB-serial device (confirm)
+    port: /dev/serial0            # Pi 4 GPIO UART (GPIO14 TX / GPIO15 RX -> /dev/ttyS0 or /dev/ttyAMA0)
     baud_rate: 115200
     timeout_ms: 100
     reconnect_interval_s: 2.0

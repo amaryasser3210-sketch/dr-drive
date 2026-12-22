@@ -26,12 +26,21 @@ sudo apt install python3-serial
 cd ros2_ws && colcon build --symlink-install --packages-select amr_hardware && source install/setup.bash
 ros2 launch amr_hardware hardware_drivers.launch.py
 
-# Standalone (no ROS 2 required) ESP32 bench test — telemetry RX + motor TX
+# Standalone (no ROS 2 required) ESP32 bench test — uses /dev/serial0 from config/sensor_params.yaml
 sudo apt install -y python3-yaml python3-serial
-python3 ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py --standalone --port /dev/ttyUSB0
-python3 ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py --standalone --port /dev/ttyUSB0 --cmd 0.4,0.4 --duration 2.0
-python3 ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py --standalone --port /dev/ttyUSB0 --interactive
+python3 ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py --standalone
+python3 ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py --cmd 0.4,0.4 --duration 2.0
+python3 ros2_ws/src/amr_hardware/amr_hardware/esp32_bridge.py --interactive
 ```
+
+### Pi 4 GPIO UART One-Time Setup (Ubuntu 22.04)
+- Enable `enable_uart=1` (and optionally `dtoverlay=disable-bt` for PL011 `/dev/ttyAMA0`) in `/boot/firmware/config.txt`.
+- Remove any `console=serial0,115200` / `console=ttyS0,115200` from `/boot/firmware/cmdline.txt`.
+- Disable serial console and grant UART access, then reboot:
+  ```bash
+  sudo systemctl disable --now serial-getty@ttyS0.service serial-getty@ttyAMA0.service 2>/dev/null || true
+  sudo usermod -aG dialout $USER
+  ```
 
 ## Related
 - Embedded firmware & protocol: `../../firmware/`
