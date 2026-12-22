@@ -78,6 +78,7 @@ sensors:
     timeout_ms: 100
     reconnect_interval_s: 2.0
     raw_topic: /hw/esp32/packet   # internal decoded-packet topic (JSON), consumed by sensor drivers
+    cmd_topic: /hw/esp32/motor_cmd # internal motor-command topic (JSON: left_duty, right_duty, flags)
     # Frame structure is a shared contract: keep in sync with firmware/protocol/.
     # Change this schema when the ESP32 payload changes; drivers decode by this definition.
     frame:
@@ -98,3 +99,15 @@ sensors:
         - {name: encoders.left_ticks,  type: int32,   unit: ticks}
         - {name: encoders.right_ticks, type: int32,   unit: ticks}
         - {name: encoders.dt_ms,       type: uint16,  unit: ms}
+    # Pi 4 -> ESP32 motor command frame (matches firmware/include/protocol.h MotorCmdPayload).
+    cmd_frame:
+      format: binary              # binary | ascii_csv
+      version: 1
+      little_endian: true
+      header: [0xBB, 0x66]
+      ascii_prefix: "CMD,"
+      keepalive_hz: 10.0          # Must exceed 2 Hz to satisfy ESP32 500 ms CMD_TIMEOUT_MS
+      fields:
+        - {name: left_duty,  type: float32, unit: normalized}
+        - {name: right_duty, type: float32, unit: normalized}
+        - {name: flags,      type: uint8,   unit: bitmask}
