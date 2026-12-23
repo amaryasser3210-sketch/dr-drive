@@ -170,6 +170,17 @@ def test_clamp_duty():
     assert clamp_duty(0.35) == pytest.approx(0.35)
 
 
+def test_non_finite_float_payload_rejected():
+    schema = FrameSchema.from_config(_load_repo_frame_cfg())
+    parser = FrameParser(schema)
+
+    bad_vals = dict(SAMPLE_VALUES)
+    bad_vals['imu.ax'] = float('nan')
+    assert parser.feed(schema.encode_frame(bad_vals)) == []
+    assert parser.rx_bad_payload == 1
+    assert parser.rx_ok == 0
+
+
 def test_serial_bridge_rx_tx_and_estop():
     telem_schema = FrameSchema.from_config(_load_repo_frame_cfg())
     wire_rx = b'[BOOT] Serial OK\n' + telem_schema.encode_frame(SAMPLE_VALUES)

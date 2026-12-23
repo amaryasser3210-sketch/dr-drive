@@ -168,8 +168,13 @@ class LocalizationNode(Node):
 
         self.wheel_radius = float(amr_cfg['wheel_radius'])
         self.wheelbase = float(amr_cfg['wheelbase'])
+        self.v_max = float(amr_cfg['v_max'])
+        self.omega_max = float(amr_cfg['omega_max'])
+        self.max_odom_v = abs(self.v_max) * 2.5
+        self.max_odom_omega = abs(self.omega_max) * 3.0
         self.left_joint = str(enc_cfg['joint_names'][0])
         self.right_joint = str(enc_cfg['joint_names'][1])
+        self._dropped_odom_spikes = 0
 
         # 3. Initialize 2D EKF and raw wheel-odometry state.
         self.ekf = Ekf2D(p0_diag, q_diag, r_odom_v, r_odom_omega, r_imu_omega)
@@ -281,6 +286,8 @@ class LocalizationNode(Node):
 
     def on_imu(self, msg: Imu) -> None:
         gz = float(msg.angular_velocity.z)
+        if not math.isfinite(gz) or abs(gz) > 20.0:
+            return
 
         # Collect stationary samples at startup to estimate gyro-Z bias.
         if not self._gyro_calibrated:
@@ -320,30 +327,46 @@ class LocalizationNode(Node):
             return
 
         dt = now_s - self._prev_joint_time_s
-        if dt <= 0.0 or dt >= 1.0:
-            self._prev_left_rad = left_rad
-            self._prev_right_rad = right_rad
-            self._prev_joint_time_s = now_s
+        if dt < 0.002 or dt >= 1.0:
+            if dt >= 1.0 or dt < 0.0:
+                self._prev_left_rad = left_rad
+                self._prev_right_rad = right_rad
+                self._prev_joint_time_s = now_s
             return
 
         # Differential-drive kinematics from wheel rotation increments.
         d_left = (left_rad - self._prev_left_rad) * self.wheel_radius
         d_right = (right_rad - self._prev_right_rad) * self.wheel_radius
+        d_center = 0.5 * (d_left + d_right)
+        d_theta = (d_right - d_left) / self.wheelbase
+
+        v_odom = d_center / dt
+        omega_odom = d_theta / dt
+
+        # Reject physically impossible encoder spikes (e.g. corrupted UART frame) before updating state.
+        if (
+            not math.isfinite(v_odom)
+            or not math.isfinite(omega_odom)
+            or abs(v_odom) > self.max_odom_v
+            or abs(omega_odom) > self.max_odom_omega
+        ):
+            self._dropped_odom_spikes += 1
+            if self._dropped_odom_spikes <= 5 or self._dropped_odom_spikes % 50 == 0:
+                self.get_logger().warn(
+                    f'Dropped odometry outlier #{self._dropped_odom_spikes}: '
+                    f'v={v_odom:.2f} m/s, w={omega_odom:.2f} rad/s (dt={dt:.4f}s)'
+                )
+            return
+
         self._prev_left_rad = left_rad
         self._prev_right_rad = right_rad
         self._prev_joint_time_s = now_s
-
-        d_center = 0.5 * (d_left + d_right)
-        d_theta = (d_right - d_left) / self.wheelbase
 
         # Midpoint integration for raw wheel odometry (/odom).
         mid_theta = self._odom_theta + 0.5 * d_theta
         self._odom_x += d_center * math.cos(mid_theta)
         self._odom_y += d_center * math.sin(mid_theta)
         self._odom_theta = wrap_angle(self._odom_theta + d_theta)
-
-        v_odom = d_center / dt
-        omega_odom = d_theta / dt
 
         odom_msg = self._make_odom_msg(
             msg.header.stamp,

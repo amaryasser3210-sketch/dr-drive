@@ -8,8 +8,10 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 
 def _default_config_dir() -> str:
@@ -34,6 +36,11 @@ def generate_launch_description():
         default_value=_default_config_dir(),
         description='Path to repository SSOT config/ directory',
     )
+    web_viewer_arg = DeclareLaunchArgument(
+        'web_viewer',
+        default_value='true',
+        description='Start lightweight MJPEG web viewer on port 8080',
+    )
 
     hw_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -49,8 +56,18 @@ def generate_launch_description():
         launch_arguments={'config_dir': LaunchConfiguration('config_dir')}.items(),
     )
 
+    web_viewer_node = Node(
+        package='amr_hardware',
+        executable='web_image_viewer',
+        name='web_image_viewer',
+        output='screen',
+        condition=IfCondition(LaunchConfiguration('web_viewer')),
+    )
+
     return LaunchDescription([
         config_dir_arg,
+        web_viewer_arg,
         hw_launch,
         core_launch,
+        web_viewer_node,
     ])

@@ -29,6 +29,7 @@ setup(
             'imu_driver = amr_hardware.imu_driver:main',
             'motor_driver = amr_hardware.motor_driver:main',
             'range_driver = amr_hardware.range_driver:main',
+            'web_image_viewer = amr_hardware.web_image_viewer:main',
             'wheel_encoder_driver = amr_hardware.wheel_encoder_driver:main',
         ],
     },

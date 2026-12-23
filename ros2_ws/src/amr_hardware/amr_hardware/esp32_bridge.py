@@ -166,6 +166,7 @@ class FrameParser:
         self.rx_ok = 0
         self.rx_bad_version = 0
         self.rx_bad_length = 0
+        self.rx_bad_payload = 0
 
     def reset(self) -> None:
         self._buf.clear()
@@ -249,6 +250,10 @@ class FrameParser:
             payload = bytes(self._buf[hdr_len + 2 : total_len])
             values = self.schema.payload_struct.unpack(payload)
             del self._buf[:total_len]
+
+            if any(isinstance(v, float) and not math.isfinite(v) for v in values):
+                self.rx_bad_payload += 1
+                continue
 
             self.rx_ok += 1
             decoded.append(
