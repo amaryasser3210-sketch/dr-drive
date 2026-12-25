@@ -23,8 +23,9 @@ class MissionFsmNode(Node):
 
         # The launch file passes config_dir; with `ros2 run` it is found automatically.
         config_dir = resolve_config_dir(self.declare_parameter('config_dir', '').value)
+        task = int(self.declare_parameter('task', 2).value)
         self.p = load_control_params(config_dir)
-        self.logic = MissionLogic(self.p)
+        self.logic = MissionLogic(self.p, lane_change_enabled=(task != 1))
 
         self.lane = None
         self.lane_time = None
@@ -41,7 +42,7 @@ class MissionFsmNode(Node):
         # Output: 10 Hz, so the controller reacts quickly to a state change
         self.state_pub = self.create_publisher(MissionState, '/mission/state', 10)
         self.create_timer(0.1, self.step)
-        self.get_logger().info('mission_fsm_node started in IDLE')
+        self.get_logger().info(f'mission_fsm_node started in IDLE (task={task})')
 
     def on_lane(self, msg):
         self.lane = msg

@@ -37,14 +37,18 @@ def _node(pkg: str, exe: str, params_file: str = '', name: str = '') -> Node:
     return Node(**kwargs)
 
 
-def _control_node(exe: str, config_dir: str) -> Node:
+def _control_node(exe: str, config_dir: str, extra_params=None) -> Node:
     # amr_control reads config/*.yaml itself (config_loader.py), so it only needs the folder
+    params = {'config_dir': config_dir}
+    if extra_params:
+        params.update(extra_params)
     return Node(package='amr_control', executable=exe, name=exe, output='screen',
-                parameters=[{'config_dir': config_dir}])
+                parameters=[params])
 
 
 def _launch_setup(context, *_args, **_kwargs):
     config_dir = LaunchConfiguration('config_dir').perform(context)
+    task = int(LaunchConfiguration('task').perform(context))
     lane_params = os.path.join(config_dir, 'lane_detection.yaml')
     obstacle_params = os.path.join(config_dir, 'obstacle_detection.yaml')
     localization_params = os.path.join(config_dir, 'localization.yaml')
@@ -60,8 +64,8 @@ def _launch_setup(context, *_args, **_kwargs):
         ),
         _node('amr_perception', 'obstacle_detection_node', obstacle_params),
         _node('amr_localization', 'localization_node', localization_params),
-        _control_node('mission_fsm_node', config_dir),
-        _control_node('motion_controller_node', config_dir),
+        _control_node('mission_fsm_node', config_dir, {'task': task}),
+        _control_node('motion_controller_node', config_dir, {'task': task}),
     ]
 
 
@@ -71,6 +75,14 @@ def generate_launch_description():
             'config_dir',
             default_value=_default_config_dir(),
             description='Path to repository SSOT config/ directory',
+        ),
+        DeclareLaunchArgument(
+            'task',
+            default_value='2',
+            description=(
+                'Mission task: 1 = lane-follow only (no lane changes), '
+                '2 = full obstacle avoidance'
+            ),
         ),
         OpaqueFunction(function=_launch_setup),
     ])

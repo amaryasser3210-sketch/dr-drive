@@ -8,10 +8,9 @@ Sequence (HANDBOOK 10.2):
   LANE_CHANGE_LEFT -> LANE_FOLLOW_LEFT     when the sideways shift is done and the lane is seen
   LANE_FOLLOW_LEFT -> LANE_CHANGE_RIGHT    same obstacle rule
   LANE_CHANGE_RIGHT -> LANE_FOLLOW_RIGHT   same settle rule
-  any following state -> FINISHED         when the robot has driven finish_distance
 Safety:
   OBSTACLE_STOP  obstacle closer than stop_distance (confirmed); resumes when it clears
-  FAULT          lane lost longer than lane_lost_fault while following; resumes when it returns
+  FAULT          reserved safety state (resumes if lane returns)
 Lane changes are triggered ONLY by the obstacle sensor, never by a known position.
 """
 
@@ -21,11 +20,11 @@ from amr_control import mission_states as ms
 class MissionLogic:
     """Holds the current state and decides the next one."""
 
-    def __init__(self, p):
+    def __init__(self, p, lane_change_enabled=True):
         self.p = p
+        self.lane_change_enabled = bool(lane_change_enabled)
         self.state = ms.IDLE
         self.resume_state = None      # where to go back to after OBSTACLE_STOP / FAULT
-        self.x_start = None           # odometry x when the run started
         self.change_x0 = None         # odometry x when the current lane change started
         self.near_count = 0           # consecutive readings with an obstacle within trigger
         self.close_count = 0          # consecutive readings with an obstacle within stop
@@ -61,15 +60,11 @@ class MissionLogic:
 
         if s == ms.IDLE:
             if lane_ok:
-                self.x_start = x
                 return self._go(ms.LANE_FOLLOW_RIGHT)
             return s
 
         if s == ms.FINISHED:
             return s
-
-        if self.x_start is None and x is not None:      # odometry arrived after the start
-            self.x_start = x
 
         # safety: obstacle dangerously close -> stop, from any driving state
         if s in ms.DRIVING and self._confirmed(self.close_count):
@@ -87,12 +82,7 @@ class MissionLogic:
             return s
 
         if s in ms.FOLLOWING:
-            if self._finished(x):
-                return self._go(ms.FINISHED)
-            if lane_lost_for > p['lane_lost_fault']:
-                self.resume_state = s
-                return self._go(ms.FAULT)
-            if self._confirmed(self.near_count):
+            if self.lane_change_enabled and self._confirmed(self.near_count):
                 self.change_x0 = x
                 return self._go(ms.CHANGE_FROM[s])
             return s
@@ -109,10 +99,6 @@ class MissionLogic:
             return s
 
         return s
-
-    def _finished(self, x):
-        return x is not None and self.x_start is not None and \
-            x - self.x_start >= self.p['finish_distance']
 
     def _go(self, new):
         self.state = new

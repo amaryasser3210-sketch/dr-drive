@@ -28,6 +28,7 @@ setup(
             'mission_fsm_node = amr_control.mission_fsm_node:main',
             'fake_world_node = amr_control.fake_world_node:main',
             'run_checker = amr_control.run_checker:main',
+            'run_logger = amr_control.run_logger:main',
         ],
     },
 )

@@ -29,6 +29,15 @@ def clamp(value, low, high):
     return max(low, min(high, value))
 
 
+def ramp_toward(current, target, max_step):
+    """Move current toward target by at most max_step (>= 0) for smooth trajectories."""
+    if max_step <= 0.0:
+        return target
+    if target > current:
+        return min(target, current + max_step)
+    return max(target, current - max_step)
+
+
 def limit_cmd(v, omega, v_max, omega_max):
     """Apply HANDBOOK 10.5: 0 <= v <= v_max, -omega_max <= omega <= omega_max."""
     return clamp(v, 0.0, v_max), clamp(omega, -omega_max, omega_max)

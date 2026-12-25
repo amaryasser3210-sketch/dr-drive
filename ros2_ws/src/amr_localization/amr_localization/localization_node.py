@@ -327,7 +327,9 @@ class LocalizationNode(Node):
             return
 
         dt = now_s - self._prev_joint_time_s
-        if dt < 0.002 or dt >= 1.0:
+        # Wait at least 15 ms between velocity updates so queued UART burst stamps
+        # (2-8 ms apart) do not inflate v_odom = d_center / dt.
+        if dt < 0.015 or dt >= 1.0:
             if dt >= 1.0 or dt < 0.0:
                 self._prev_left_rad = left_rad
                 self._prev_right_rad = right_rad

@@ -7,7 +7,7 @@ from amr_control import mission_states as ms
 
 P = dict(trigger_distance=1.2, stop_distance=0.30, obstacle_confirm=3, obstacle_conf_min=0.5,
          settle_tolerance=0.05, change_length=1.0, settle_extra=0.5,
-         lane_lost_fault=2.0, finish_distance=10.3)
+         lane_lost_fault=2.0, lane_lost_finish=2.5)
 
 FAR = [(1.8, 0.9)]       # obstacle seen but beyond the trigger distance
 NEAR = [(1.0, 0.9)]      # obstacle within the trigger distance
@@ -93,8 +93,10 @@ def test_full_task2_sequence():
         fsm.on_obstacles(NEAR)
     assert fsm.step(True, 0.0, 0.0, 6.5) == ms.LANE_CHANGE_RIGHT
     assert fsm.step(True, 0.0, 0.0, 7.6) == ms.LANE_FOLLOW_RIGHT
-    assert fsm.step(True, 0.0, 0.0, 10.31) == ms.FINISHED
-    assert fsm.step(True, 0.0, 0.0, 11.0) == ms.FINISHED            # stays finished
+    # Driving past 10 m or losing lines keeps following (FINISHED transition disabled)
+    assert fsm.step(True, 0.0, 0.0, 15.0) == ms.LANE_FOLLOW_RIGHT
+    assert fsm.step(False, None, 2.6, 15.0) == ms.LANE_FOLLOW_RIGHT
+    assert fsm.step(True, 0.0, 0.0, 15.5) == ms.LANE_FOLLOW_RIGHT
 
 
 def test_close_obstacle_stops_then_resumes():
@@ -107,11 +109,16 @@ def test_close_obstacle_stops_then_resumes():
     assert fsm.step(True, 0.0, 0.0, 1.0) == ms.LANE_FOLLOW_RIGHT
 
 
-def test_lane_lost_too_long_is_fault_then_resumes():
+def test_short_lane_loss_keeps_following():
     fsm = following()
     assert fsm.step(False, None, 1.0, 1.0) == ms.LANE_FOLLOW_RIGHT  # short loss: keep state
-    assert fsm.step(False, None, 2.5, 1.0) == ms.FAULT
-    assert fsm.step(True, 0.0, 0.0, 1.0) == ms.LANE_FOLLOW_RIGHT
+
+
+@pytest.mark.parametrize('x', [4.0, 10.0, 18.0])
+def test_lane_loss_never_transitions_to_finished(x):
+    fsm = following()
+    assert fsm.step(False, None, 2.6, x) == ms.LANE_FOLLOW_RIGHT
+    assert fsm.step(True, 0.0, 0.0, x) == ms.LANE_FOLLOW_RIGHT
 
 
 # ------------------------------------------------------------ full offline runs

@@ -25,7 +25,7 @@ def run(p, task=2, lane_delay=0.10, y0=0.0, t_max=90.0, seed=1, log=True):
     lane, lane_t, last_good = None, None, None
     events, path = [], []
     k = 0
-    while world.t < t_max and fsm.state != ms.FINISHED:
+    while world.t < t_max and fsm.state != ms.FINISHED and world.x < world.track_length + 0.2:
         t = world.t
         if lane_t is None or t - lane_t >= 1 / 15 - 1e-9:   # camera 15 Hz
             lane, lane_t = world.lane(), t
@@ -50,7 +50,7 @@ def run(p, task=2, lane_delay=0.10, y0=0.0, t_max=90.0, seed=1, log=True):
         path.append((world.x, world.y, fsm.state))
         k += 1
     result = {
-        'finished': fsm.state == ms.FINISHED,
+        'finished': fsm.state == ms.FINISHED or world.x >= world.track_length,
         'time': round(world.t, 2),
         'collision': world.collided,
         'outer_tape_touches': sum(n for ty, n in world.touches.items()

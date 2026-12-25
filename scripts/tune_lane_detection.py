@@ -217,8 +217,42 @@ def process_frame(
 
     roi = img[y_start:y_end, w_start:w_end]
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-    _, mask = cv2.threshold(blurred, black_thresh, 255, cv2.THRESH_BINARY_INV)
+    threshold_mode = str(params.get('threshold_mode', 'global')).strip().lower()
+    if threshold_mode == 'adaptive':
+        block_raw = int(params.get('adaptive_block_size', 61))
+        block_size = max(3, block_raw if block_raw % 2 == 1 else block_raw + 1)
+        adaptive_c = int(params.get('adaptive_c', 12))
+        glare_thresh = int(params.get('glare_thresh', 0))
+        glare = None
+        if glare_thresh > 0:
+            raw_glare = (gray > glare_thresh).astype(np.uint8) * 255
+            if np.any(raw_glare):
+                k_glare = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))
+                glare = cv2.dilate(raw_glare, k_glare)
+                bg_val = int(np.median(gray))
+                gray = np.where(raw_glare > 0, bg_val, gray).astype(np.uint8)
+        blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+        mask = cv2.adaptiveThreshold(
+            blurred, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, block_size, adaptive_c
+        )
+        if glare is not None:
+            mask[glare > 0] = 0
+        k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k_close)
+    else:
+        blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+        _, mask = cv2.threshold(blurred, black_thresh, 255, cv2.THRESH_BINARY_INV)
+
+    min_h_frac = float(params.get('min_component_height_frac', 0.0))
+    min_area = int(params.get('min_component_area_px', 0))
+    if min_h_frac > 0.0 or min_area > 0:
+        min_h = int(roi.shape[0] * min_h_frac)
+        n_labels, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        clean = np.zeros_like(mask)
+        for label_idx in range(1, n_labels):
+            if stats[label_idx, cv2.CC_STAT_HEIGHT] >= min_h and stats[label_idx, cv2.CC_STAT_AREA] >= min_area:
+                clean[labels == label_idx] = 255
+        mask = clean
 
     roi_height, roi_width = mask.shape
     mask_white_frac = float(np.count_nonzero(mask)) / float(mask.size)

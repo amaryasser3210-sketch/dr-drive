@@ -1,6 +1,7 @@
 """USB camera driver node (Logitech C270HD on Raspberry Pi 4 via OpenCV)."""
 
 import math
+import threading
 import time
 from typing import Optional, Union
 
@@ -58,6 +59,10 @@ class CameraDriverNode(Node):
         self._cap: Optional[cv2.VideoCapture] = None
         self._last_open_attempt = 0.0
         self._logged_props = False
+        self._frame_lock = threading.Lock()
+        self._latest_frame = None
+        self._stop_event = threading.Event()
+        self._grab_thread: Optional[threading.Thread] = None
 
         self._open_camera()
 
@@ -76,7 +81,10 @@ class CameraDriverNode(Node):
         self._last_open_attempt = now
 
         self._release_camera()
-        cap = cv2.VideoCapture(self.device)
+        cap = cv2.VideoCapture(self.device, cv2.CAP_V4L2)
+        if not cap.isOpened():
+            cap.release()
+            cap = cv2.VideoCapture(self.device)
         if not cap.isOpened():
             cap.release()
             self.get_logger().warn(
@@ -90,6 +98,9 @@ class CameraDriverNode(Node):
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
         self._cap = cap
+        self._stop_event.clear()
+        self._grab_thread = threading.Thread(target=self._grab_loop, daemon=True)
+        self._grab_thread.start()
         actual_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         actual_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         actual_fps = float(cap.get(cv2.CAP_PROP_FPS))
@@ -100,7 +111,26 @@ class CameraDriverNode(Node):
             self._logged_props = True
         return True
 
+    def _grab_loop(self) -> None:
+        """Continuously drain the V4L2 buffer so the latest frame has zero queue lag."""
+        while not self._stop_event.is_set() and self._cap is not None and self._cap.isOpened():
+            ok, frame = self._cap.read()
+            if not ok or frame is None:
+                self.get_logger().warn(
+                    f'Camera read failed on {self.device}; releasing and reconnecting'
+                )
+                self._stop_event.set()
+                break
+            with self._frame_lock:
+                self._latest_frame = frame
+
     def _release_camera(self) -> None:
+        self._stop_event.set()
+        if self._grab_thread is not None and self._grab_thread.is_alive():
+            self._grab_thread.join(timeout=0.5)
+        self._grab_thread = None
+        with self._frame_lock:
+            self._latest_frame = None
         if self._cap is not None:
             try:
                 self._cap.release()
@@ -129,17 +159,15 @@ class CameraDriverNode(Node):
         return info
 
     def _capture_and_publish(self) -> None:
-        if self._cap is None or not self._cap.isOpened():
+        if self._cap is None or not self._cap.isOpened() or self._stop_event.is_set():
             if not self._open_camera():
                 return
 
-        ok, frame = self._cap.read()
-        if not ok or frame is None:
-            self.get_logger().warn(
-                f'Camera read failed on {self.device}; releasing and reconnecting'
-            )
-            self._release_camera()
-            self._logged_props = False
+        with self._frame_lock:
+            frame = self._latest_frame
+            self._latest_frame = None
+
+        if frame is None:
             return
 
         if self.pixel_format == 'rgb8':

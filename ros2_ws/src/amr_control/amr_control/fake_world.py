@@ -25,9 +25,10 @@ MOTOR_TAU = 0.15             # s, motors need time to reach a new speed (first-o
 class FakeWorld:
 
     def __init__(self, task=2, lane_width=0.40, lane_delay=0.10, lane_noise=0.005,
-                 us_noise=0.01, y0=0.0, yaw0=0.0, seed=1):
+                 us_noise=0.01, y0=0.0, yaw0=0.0, seed=1, track_length=10.0):
         self.task = task
         self.w = lane_width
+        self.track_length = track_length
         self.x, self.y, self.yaw = 0.0, y0, yaw0
         self.v = 0.0
         self.t = 0.0
@@ -78,7 +79,9 @@ class FakeWorld:
         e_y = self.y - c + self.rng.gauss(0, self.lane_noise)    # + when lane centre is RIGHT
         e_psi = self.yaw + self.rng.gauss(0, self.lane_noise)    # + when lane points RIGHT
         conf = 0.9
-        if self.task == 2 and abs(self.y - self.w / 2) < 0.08:   # middle tape under the camera
+        if self.x >= self.track_length:                           # past end of track: no lines
+            e_y, e_psi, conf = 0.0, 0.0, 0.0
+        elif self.task == 2 and abs(self.y - self.w / 2) < 0.08: # middle tape under the camera
             conf = 0.2
         self._lane_history.append((self.t, (e_y, e_psi, conf)))
         while len(self._lane_history) > 1 and self._lane_history[1][0] <= self.t - self.lane_delay:

@@ -14,9 +14,15 @@ lane_logic_node:
   ros__parameters:
     # Must match track.lane_width in config/lane_geometry.yaml (SSOT)
     real_lane_width_meters: 0.40
-    black_thresh: 95               # grayscale threshold for black tape (0-255)
+    threshold_mode: "adaptive"      # "global" | "adaptive" (handles glare & shiny floors)
+    black_thresh: 95               # grayscale threshold for global mode (0-255)
+    adaptive_block_size: 51         # odd neighborhood size for adaptiveThreshold
+    adaptive_c: 12                  # contrast offset subtracted from local mean (retuned from videos)
+    glare_thresh: 155               # suppress bright ceiling-light reflections (0 = off)
+    min_component_height_frac: 0.20 # drop short floor speckles (fraction of ROI height)
+    min_component_area_px: 120      # drop tiny noise blobs (pixels)
     roi_y_start_frac: 0.15          # top of ROI (fraction of resized frame height)
-    roi_y_end_frac: 0.55             # bottom of ROI
+    roi_y_end_frac: 0.62            # bottom of ROI (retuned from videos)
     roi_x_start_frac: 0.0           # left of ROI (keep symmetric around center)
     roi_x_end_frac: 1.0             # right of ROI
     min_vertical_gap_px: 20         # min row gap between bottom/top scan points
@@ -27,6 +33,22 @@ lane_logic_node:
     resize_height: 480
     camera_hfov_rad: 1.082          # horizontal FOV (rad): 62 deg for Logitech C270 (Gazebo was 1.3963 / 80 deg)
     max_line_width_ratio: 0.35      # dark group wider than 0.35 x gap to its neighbour = box, not tape
+    max_tape_slice_width_px: 45     # reject wide non-tape blobs per row (e.g. shoes/boxes)
+    min_line_span_px: 75.0          # reject short glare/noise segments
+    max_tape_intensity_ratio: 0.88  # reject bright reflection markings close to floor median gray
+    min_perspective_slope_diff: 0.25 # require downward widening (m_right - m_left >= 0.25)
+    min_same_sign_span_px: 120.0    # require longer span when both lines tilt same direction
+    hough_threshold: 16
+    hough_min_line_len_px: 40
+    hough_max_line_gap_px: 25
+    hough_inlier_dist_px: 8.0
+    min_lane_width_px: 200          # reject false reflection pairs narrower than a real lane
+    max_lane_width_px: 630          # reject pairs wider than a real lane
+    max_top_to_bottom_width_ratio: 0.92  # top scan width must be < bottom scan width (perspective)
+    max_lateral_offset_m: 0.40      # physical bound on lateral offset
+    max_heading_error_rad: 0.60     # physical bound on heading error
+    max_lateral_jump_m: 0.18        # single-frame lateral spike rejection threshold
+    max_heading_jump_rad: 0.35      # single-frame heading spike rejection threshold
     internal_image_topic: "/perception/internal/lane_image"
     internal_result_topic: "/perception/internal/lane_result"
     debug_image_topic: "/lane_debug_image"

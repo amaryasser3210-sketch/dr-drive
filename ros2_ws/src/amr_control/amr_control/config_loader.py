@@ -67,6 +67,8 @@ def load_control_params(config_dir):
     lc = ctrl['lane_change']
     obs = ctrl['obstacle']
     safe = ctrl['safety']
+    smooth = ctrl['smoothness']
+    fusion = ctrl['fusion']
     lim = ctrl['limits']
     lane_in = ctrl['lane_input']
     lane_width = lanes['track']['lane_width']
@@ -101,11 +103,28 @@ def load_control_params(config_dir):
         'lane_offset_sign': lane_in['lateral_offset_sign'],
         'lane_heading_sign': lane_in['heading_error_sign'],
         # safety
+        'lane_hold_time': safe['lane_hold_time'],
         'lane_timeout': safe['lane_timeout'],
         'pose_timeout': safe['pose_timeout'],
         'lane_lost_fault': safe['lane_lost_fault'],
+        # smoothness
+        'lane_filter_alpha': smooth['lane_filter_alpha'],
+        'max_linear_accel': smooth['max_linear_accel'],
+        'max_linear_decel': smooth['max_linear_decel'],
+        'emergency_decel': smooth['emergency_decel'],
+        'max_angular_accel': smooth['max_angular_accel'],
+        'curve_speed_gain': smooth['curve_speed_gain'],
+        'min_curve_speed_ratio': smooth['min_curve_speed_ratio'],
+        # encoder + IMU lane fusion
+        'task1_lat_gain': fusion['task1_lat_gain'],
+        'task1_hdg_gain': fusion['task1_hdg_gain'],
+        'task2_lat_gain': fusion['task2_lat_gain'],
+        'task2_hdg_gain': fusion['task2_hdg_gain'],
+        'max_lat_innovation': fusion['max_lat_innovation'],
+        'max_hdg_innovation': fusion['max_hdg_innovation'],
+        'outlier_confirm_frames': fusion['outlier_confirm_frames'],
         # track
         'lane_width': lane_width,
-        'finish_distance': lanes['track']['track_length'] + ctrl['mission']['finish_margin'],
+        'lane_lost_finish': ctrl['mission']['lane_lost_finish'],
         'start_delay': ctrl['mission']['start_delay'],
     }

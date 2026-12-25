@@ -41,6 +41,16 @@ def generate_launch_description():
         default_value='true',
         description='Start lightweight MJPEG web viewer on port 8080',
     )
+    task_arg = DeclareLaunchArgument(
+        'task',
+        default_value='2',
+        description='Mission task: 1 = lane-follow only (no lane changes), 2 = full obstacle avoidance',
+    )
+    record_run_arg = DeclareLaunchArgument(
+        'record_run',
+        default_value='true',
+        description='Automatically record telemetry CSV + camera/debug videos into data/runs/',
+    )
 
     hw_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -53,7 +63,10 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             os.path.join(bringup_share, 'launch', 'core.launch.py')
         ),
-        launch_arguments={'config_dir': LaunchConfiguration('config_dir')}.items(),
+        launch_arguments={
+            'config_dir': LaunchConfiguration('config_dir'),
+            'task': LaunchConfiguration('task'),
+        }.items(),
     )
 
     web_viewer_node = Node(
@@ -64,10 +77,21 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('web_viewer')),
     )
 
+    run_logger_node = Node(
+        package='amr_control',
+        executable='run_logger',
+        name='run_logger',
+        output='screen',
+        condition=IfCondition(LaunchConfiguration('record_run')),
+    )
+
     return LaunchDescription([
         config_dir_arg,
         web_viewer_arg,
+        task_arg,
+        record_run_arg,
         hw_launch,
         core_launch,
         web_viewer_node,
+        run_logger_node,
     ])

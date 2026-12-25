@@ -5,8 +5,8 @@ control:
   lateral:
     type: stanley                 # stanley | pure_pursuit
     # Stanley
-    k_cross_track: 1.0
-    k_heading: 1.0
+    k_cross_track: 0.9
+    k_heading: 0.85
     k_soft: 0.5                   # softening constant (avoids div-by-zero at v~0)
     # Pure Pursuit (used if type == pure_pursuit)
     lookahead_min: 0.3            # m
@@ -14,18 +14,18 @@ control:
 
   # Longitudinal (speed) PID
   speed_pid:
-    kp: 0.3                       # tuned in sim (task_sim/fake world): 1.0 zig-zags
-    ki: 0.8                       # removes a 20% speed loss without overshoot problems
+    kp: 0.25                      # gentle proportional term to avoid startup surge
+    ki: 0.4                       # gentle integral so stiction does not wind up into a lurch
     kd: 0.0
-    v_target: 1.0                 # m/s, chosen in C7 (sim limit ~0.75, ultrasonic range)
+    v_target: 0.16                # m/s, slow & smooth so camera frames stay sharp
 
   # Lane-change manoeuvre
   lane_change:
     trigger_distance: 1.2         # m, MINIMUM; increased automatically at higher speed
-    max_yaw_rate: 2.0    # rad/s, sharper lane change -> shorter, starts closer to the box
+    max_yaw_rate: 0.65            # rad/s, gentle lane change without sharp turns
     settle_tolerance: 0.05        # m, accepted lateral offset after the change
-    length: 1.0                   # m, MINIMUM travel for the 0.40 m shift; longer at higher speed
-    clearance: 0.2    # m to the box when the change is complete
+    length: 1.25                  # m, MINIMUM travel for the 0.40 m shift; longer at higher speed
+    clearance: 0.25               # m to the box when the change is complete
     settle_extra: 0.5             # m of extra travel after which the change ends even if not settled
 
   # Obstacle handling (ultrasonic, via /perception/obstacles)
@@ -39,7 +39,7 @@ control:
 
   # Mission
   mission:
-    finish_margin: 0.50           # m past 10 m: cross the line at full speed, then stop (TA)
+    lane_lost_finish: 2.5         # s without seeing any lane lines while following -> FINISHED
     start_delay: 2.0              # s after start-up before leaving IDLE (IMU gyro-bias calibration)
 
   # How control reads /perception/lane from amr_perception
@@ -53,11 +53,32 @@ control:
 
   # Safety (control owns): stop if the lane message is older than this
   safety:
-    lane_timeout: 0.5             # s
+    lane_hold_time: 0.30          # s, decay steering smoothly to 0 after this age until lane_timeout
+    lane_timeout: 1.2             # s (tolerates brief blur/dropouts, then ramps down smoothly)
     pose_timeout: 0.5             # s, stop a lane change if /state_estimate is older than this
     lane_lost_fault: 2.0          # s without a lane while following -> FAULT (waits, resumes)
+
+  # Motion smoothness (SSOT)
+  smoothness:
+    lane_filter_alpha: 0.35       # EMA smoothing on lane errors in (0, 1]; lower = smoother
+    max_linear_accel: 0.20        # m/s^2, gentle start-up and speed-up ramp
+    max_linear_decel: 0.25        # m/s^2, gentle stop ramp (FINISHED, IDLE, lane_timeout)
+    emergency_decel: 0.90         # m/s^2, smooth yet fast decel on OBSTACLE_STOP
+    max_angular_accel: 0.70       # rad/s^2, limits steering rate of change (no sharp snaps)
+    curve_speed_gain: 0.35        # gently lower forward speed during turns (0 = constant v_target)
+    min_curve_speed_ratio: 0.65   # minimum fraction of v_target during turns
+
+  # Encoder + IMU fusion for lane following (Task 1 heavy fusion + outlier gating)
+  fusion:
+    task1_lat_gain: 0.20          # Task 1 camera weight on lateral offset (encoders+IMU carry 80%)
+    task1_hdg_gain: 0.08          # Task 1 camera weight on heading (IMU gyro carries 92%)
+    task2_lat_gain: 0.35          # Task 2 camera weight on lateral offset
+    task2_hdg_gain: 0.25          # Task 2 camera weight on heading
+    max_lat_innovation: 0.12      # m, reject sudden lateral jump contradicting odometry
+    max_hdg_innovation: 0.22      # rad, reject heading spikes contradicting IMU gyro
+    outlier_confirm_frames: 4     # consecutive agreeing camera frames to accept a sustained shift
 
   # Clamps (mirror robot_params limits)
   limits:
     max_linear: 2.1
-    max_angular: 2.0
+    max_angular: 0.70

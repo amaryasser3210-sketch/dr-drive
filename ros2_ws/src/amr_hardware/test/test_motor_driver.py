@@ -2,7 +2,8 @@
 
 import pytest
 
-from amr_hardware.motor_driver import twist_to_wheel_duties
+from amr_hardware.config_loader import load_sensor_params
+from amr_hardware.motor_driver import TwistSlewLimiter, twist_to_wheel_duties
 
 
 WHEELBASE = 0.2168
@@ -70,3 +71,31 @@ def test_zero_and_non_finite_stop():
     assert twist_to_wheel_duties(
         float('nan'), float('inf'), WHEELBASE, V_MAX, OMEGA_MAX, MAX_WHEEL_SPEED
     ) == (0.0, 0.0)
+
+
+def test_twist_slew_limiter_ramps_accel_decel_and_turn():
+    limiter = TwistSlewLimiter(max_linear_accel=0.5, max_linear_decel=1.0, max_angular_accel=1.5)
+    dt = 0.05
+
+    # Accelerates smoothly from 0 toward 0.25 m/s without jumping
+    v1, w1 = limiter.step(0.25, 0.60, dt)
+    assert v1 == pytest.approx(0.025)
+    assert w1 == pytest.approx(0.075)
+
+    for _ in range(19):
+        v, w = limiter.step(0.25, 0.60, dt)
+    assert v == pytest.approx(0.25)
+    assert w == pytest.approx(0.60)
+
+    # Decelerates smoothly toward 0 on stop / timeout
+    v_dec, w_dec = limiter.step(0.0, 0.0, dt)
+    assert v_dec == pytest.approx(0.20)
+    assert w_dec == pytest.approx(0.525)
+
+
+def test_repo_motor_smoothness_config_valid():
+    motors_cfg = load_sensor_params()['motors']
+    assert motors_cfg['max_linear_accel'] > 0.0
+    assert motors_cfg['max_linear_decel'] > 0.0
+    assert motors_cfg['max_angular_accel'] > 0.0
+    assert motors_cfg['brake_on_zero'] is False

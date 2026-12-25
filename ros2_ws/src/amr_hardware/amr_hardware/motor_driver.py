@@ -39,6 +39,50 @@ def _apply_min_duty(duty: float, min_duty: float, eps: float = 1e-6) -> float:
     return duty
 
 
+def _ramp_value(current: float, target: float, max_step: float) -> float:
+    if max_step <= 0.0:
+        return target
+    if target > current:
+        return min(target, current + max_step)
+    return max(target, current - max_step)
+
+
+class TwistSlewLimiter:
+    """Rate-limit body twist (v, omega) so motors never receive abrupt steps or brake slams."""
+
+    def __init__(
+        self,
+        max_linear_accel: float,
+        max_linear_decel: float,
+        max_angular_accel: float,
+    ):
+        if max_linear_accel < 0.0 or max_linear_decel < 0.0 or max_angular_accel < 0.0:
+            raise ValueError('Slew-rate limits must be >= 0')
+        self.max_linear_accel = float(max_linear_accel)
+        self.max_linear_decel = float(max_linear_decel)
+        self.max_angular_accel = float(max_angular_accel)
+        self.v = 0.0
+        self.w = 0.0
+
+    def reset(self) -> None:
+        self.v = 0.0
+        self.w = 0.0
+
+    def step(self, target_v: float, target_w: float, dt: float) -> Tuple[float, float]:
+        """Advance smoothed (v, omega) toward target over dt seconds."""
+        v_t = float(target_v) if math.isfinite(float(target_v)) else 0.0
+        w_t = float(target_w) if math.isfinite(float(target_w)) else 0.0
+        dt_s = max(0.0, float(dt))
+        if dt_s == 0.0:
+            return self.v, self.w
+
+        slowing = (abs(v_t) < abs(self.v)) or (v_t * self.v < 0.0)
+        rate_v = self.max_linear_decel if slowing else self.max_linear_accel
+        self.v = _ramp_value(self.v, v_t, rate_v * dt_s)
+        self.w = _ramp_value(self.w, w_t, self.max_angular_accel * dt_s)
+        return self.v, self.w
+
+
 def twist_to_wheel_duties(
     v: float,
     omega: float,
@@ -124,15 +168,21 @@ if _HAS_ROS2:
             self.cmd_timeout_s = float(require_key(motor_cfg, 'cmd_timeout_s', 'sensors.motors'))
             publish_hz = float(require_key(motor_cfg, 'publish_hz', 'sensors.motors'))
             self.brake_on_zero = bool(require_key(motor_cfg, 'brake_on_zero', 'sensors.motors'))
+            max_lin_acc = float(require_key(motor_cfg, 'max_linear_accel', 'sensors.motors'))
+            max_lin_dec = float(require_key(motor_cfg, 'max_linear_decel', 'sensors.motors'))
+            max_ang_acc = float(require_key(motor_cfg, 'max_angular_accel', 'sensors.motors'))
 
+            self._publish_period = 1.0 / max(publish_hz, 1.0)
+            self._slew_limiter = TwistSlewLimiter(max_lin_acc, max_lin_dec, max_ang_acc)
             self._target_v = 0.0
             self._target_w = 0.0
             self._last_cmd_time = 0.0
+            self._last_pub_time = 0.0
             self._timed_out = True
 
             self.motor_pub = self.create_publisher(String, motor_cmd_topic, 10)
             self.cmd_sub = self.create_subscription(Twist, cmd_vel_topic, self._on_cmd_vel, 10)
-            self._timer = self.create_timer(1.0 / max(publish_hz, 1.0), self._publish_motor_cmd)
+            self._timer = self.create_timer(self._publish_period, self._publish_motor_cmd)
 
             self.get_logger().info(
                 f'motor_driver started ({cmd_vel_topic} -> {motor_cmd_topic}, '
@@ -160,15 +210,23 @@ if _HAS_ROS2:
 
         def _publish_motor_cmd(self) -> None:
             now = time.monotonic()
+            if self._last_pub_time <= 0.0:
+                dt = self._publish_period
+            else:
+                dt = min(now - self._last_pub_time, 0.2)
+            self._last_pub_time = now
+
             if self._timed_out or (now - self._last_cmd_time > self.cmd_timeout_s):
                 self._timed_out = True
-                flags = CMD_FLAG_BRAKE if self.brake_on_zero else 0
-                self._publish_payload(0.0, 0.0, flags)
-                return
+                target_v, target_w = 0.0, 0.0
+            else:
+                target_v, target_w = self._target_v, self._target_w
+
+            v_smooth, w_smooth = self._slew_limiter.step(target_v, target_w, dt)
 
             left_duty, right_duty = twist_to_wheel_duties(
-                v=self._target_v,
-                omega=self._target_w,
+                v=v_smooth,
+                omega=w_smooth,
                 wheelbase=self.wheelbase,
                 v_max=self.v_max,
                 omega_max=self.omega_max,

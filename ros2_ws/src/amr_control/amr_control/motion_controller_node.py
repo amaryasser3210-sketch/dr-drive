@@ -35,10 +35,11 @@ class MotionControllerNode(Node):
         # All numbers come from config/ (SSOT); the launch file passes its folder.
         # The launch file passes config_dir; with `ros2 run` it is found automatically.
         config_dir = resolve_config_dir(self.declare_parameter('config_dir', '').value)
+        task = int(self.declare_parameter('task', 2).value)
         self.p = load_control_params(config_dir)
-        self.get_logger().info(f'control params: {self.p}')
+        self.get_logger().info(f'control params (task={task}): {self.p}')
 
-        self.controller = MotionController(self.p, DT)
+        self.controller = MotionController(self.p, DT, task=task)
 
         self.lane = None
         self.lane_time = None            # when the last lane message arrived
